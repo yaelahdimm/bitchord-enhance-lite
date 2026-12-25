@@ -334,4 +334,8 @@
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
     </plurals>
+    <string name="connect_output_connected">Connected · Tap to play there</string>
+    <string name="connect_output_disconnected">Not connected · Tap to connect</string>
+    <string name="connect_output_tap_to_disconnect">Playing here · Tap again to disconnect</string>
+    <string name="connect_output_phone_tap_to_disconnect">Playing here · Tap again to disconnect %1$s</string>
 </resources>

@@ -44,6 +44,8 @@ internal data class MediaWidgetSnapshot(
     val canLike: Boolean = false,
     /** Whether shuffle is on. Drawn by the 4×1 widget's Shuffle. */
     val shuffleEnabled: Boolean = false,
+    /** Drawn by nothing: what finds the song's moving cover. */
+    val album: String? = null,
 ) {
     /** Whether there is a track to draw at all. */
     val hasTrack: Boolean get() = mediaId != null
@@ -66,6 +68,7 @@ internal data class MediaWidgetSnapshot(
                 .putString(KEY_TITLE, snapshot.title)
                 .putString(KEY_ARTIST, snapshot.artist)
                 .putString(KEY_ARTWORK, snapshot.artworkUrl)
+                .putString(KEY_ALBUM, snapshot.album)
                 .putBoolean(KEY_PLAYING, snapshot.isPlaying)
                 .putBoolean(KEY_HAS_PREVIOUS, snapshot.hasPrevious)
                 .putBoolean(KEY_HAS_NEXT, snapshot.hasNext)
@@ -91,6 +94,7 @@ internal data class MediaWidgetSnapshot(
                     isLiked = prefs.getBoolean(KEY_LIKED, false),
                     canLike = prefs.getBoolean(KEY_CAN_LIKE, false),
                     shuffleEnabled = prefs.getBoolean(KEY_SHUFFLE, false),
+                    album = prefs.getString(KEY_ALBUM, null),
                 )
             }
             return EMPTY
@@ -110,5 +114,6 @@ internal data class MediaWidgetSnapshot(
         private const val KEY_LIKED = "liked"
         private const val KEY_CAN_LIKE = "can_like"
         private const val KEY_SHUFFLE = "shuffle"
+        private const val KEY_ALBUM = "album"
     }
 }

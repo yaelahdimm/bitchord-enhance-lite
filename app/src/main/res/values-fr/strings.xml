@@ -1780,4 +1780,14 @@
     <string name="connect_footer">Fonctionne sur le même réseau Wi-Fi ou Ethernet, sur le point d’accès de ce téléphone et en partage de connexion USB. Un PC associé se reconnecte tout seul, même après un redémarrage ou un changement d’adresse IP.</string>
     <string name="connect_download_pc">Télécharger BitChord pour PC</string>
     <string name="connect_download_pc_subtitle">L’app de bureau, gratuite sur GitHub</string>
+    <string name="app_updates">Mises à jour de l’app</string>
+    <string name="update_installed">Les nouvelles versions sont aussi recherchées à chaque ouverture de l’app.</string>
+    <string name="update_check_now">Vérifier maintenant</string>
+    <string name="update_checking">Vérification…</string>
+    <string name="update_current">Vous avez la dernière version</string>
+    <string name="update_check_offline">Impossible de joindre GitHub. Vérifiez votre connexion et réessayez</string>
+    <string name="update_check_error">La vérification a échoué (erreur %1$d). Réessayez plus tard</string>
+    <string name="update_now">Mettre à jour</string>
+    <string name="bitchord_log">Journal BitChord</string>
+    <string name="bitchord_log_subtitle">Durée d’Automix, mémoire utilisée et raison du dernier arrêt de l’app</string>
 </resources>

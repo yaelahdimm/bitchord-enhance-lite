@@ -131,4 +131,13 @@ class QueueOrderTimelineTest {
         assertEquals(180_000_000L, shown.getPeriod(1, Timeline.Period()).durationUs)
         assertEquals(C.TIME_UNSET, shown.getWindow(2, Timeline.Window()).durationUs)
     }
+
+    @Test
+    fun `the playing track's length comes from the player when the timeline has none`() {
+        val timeline = QueueOrderTimeline(ShuffledTimeline(), current = 1, currentDurationMs = 200_000L)
+        val playing = timeline.getWindow(1, Timeline.Window())
+        assertEquals(200_000_000L, playing.durationUs)
+        assertEquals(true, playing.isSeekable)
+        assertEquals(C.TIME_UNSET, timeline.getWindow(2, Timeline.Window()).durationUs)
+    }
 }

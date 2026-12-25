@@ -20,11 +20,11 @@
  */
 
 #include "audio_analysis.h"
+#include "fft.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <complex>
 #include <numeric>
 #include <string>
 #include <utility>
@@ -103,31 +103,6 @@ bool HasQuietThenRecovery(
     else if (found_quiet && average >= reference * 0.72) return true;
   }
   return false;
-}
-
-// Unnormalized radix-2 Cooley-Tukey FFT. Internal callers must provide a
-// non-empty power-of-two frame; the transform intentionally works in place.
-void Fft(std::vector<std::complex<double>>& values) {
-  const size_t size = values.size();
-  for (size_t index = 1, swapped = 0; index < size; ++index) {
-    size_t bit = size >> 1;
-    for (; swapped & bit; bit >>= 1) swapped ^= bit;
-    swapped ^= bit;
-    if (index < swapped) std::swap(values[index], values[swapped]);
-  }
-  for (size_t length = 2; length <= size; length <<= 1) {
-    const auto root = std::polar(1.0, -2.0 * kPi / length);
-    for (size_t start = 0; start < size; start += length) {
-      std::complex<double> weight(1, 0);
-      for (size_t offset = 0; offset < length / 2; ++offset) {
-        const auto even = values[start + offset];
-        const auto odd = values[start + offset + length / 2] * weight;
-        values[start + offset] = even + odd;
-        values[start + offset + length / 2] = even - odd;
-        weight *= root;
-      }
-    }
-  }
 }
 
 // Builds nominal 250 ms RMS windows. Percentile-derived reference/noise levels
@@ -330,7 +305,19 @@ void AnalyzeKeyAndTimbre(
   const size_t first_sample = std::min(samples.size(), static_cast<size_t>(start_time * sample_rate));
   const size_t final_sample = std::min(samples.size(), static_cast<size_t>(end_time * sample_rate));
   std::array<double, 12> chroma{};
-  std::vector<std::complex<double>> spectrum(frame_size);
+  RealFft fft(frame_size);
+  std::vector<double> power_spectrum(frame_size / 2 + 1);
+  // Neither the window nor a bin's pitch class depends on the frame.
+  std::vector<double> window(frame_size);
+  for (size_t index = 0; index < frame_size; ++index) {
+    window[index] = 0.5 - 0.5 * std::cos(2.0 * kPi * index / (frame_size - 1));
+  }
+  std::vector<int> pitch_classes(frame_size / 2, 0);
+  for (size_t bin = 1; bin < frame_size / 2; ++bin) {
+    const double frequency = bin * sample_rate / frame_size;
+    const int midi = static_cast<int>(std::round(69.0 + 12.0 * std::log2(frequency / 440.0)));
+    pitch_classes[bin] = (midi % 12 + 12) % 12;
+  }
   double chroma_weight = 0;
   double low_energy = 0;
   double vocal_energy = 0;
@@ -343,12 +330,10 @@ void AnalyzeKeyAndTimbre(
     for (size_t index = 0; index < frame_size; ++index) {
       const double value = samples[start + index];
       square_sum += value * value;
-      const double window = 0.5 - 0.5 * std::cos(2.0 * kPi * index / (frame_size - 1));
-      spectrum[index] = std::complex<double>(value * window, 0);
     }
     const double rms = std::sqrt(square_sum / frame_size);
     if (rms < 0.0025) continue;
-    Fft(spectrum);
+    fft.Power(samples.data() + start, window.data(), power_spectrum.data());
 
     double frame_chroma = 0;
     double log_sum = 0;
@@ -360,7 +345,7 @@ void AnalyzeKeyAndTimbre(
     for (size_t bin = 1; bin < frame_size / 2; ++bin) {
       const double frequency = bin * sample_rate / frame_size;
       if (frequency < 45 || frequency > std::min(5000.0, sample_rate * 0.48)) continue;
-      const double power = std::norm(spectrum[bin]);
+      const double power = power_spectrum[bin];
       const double perceptual_power = std::log1p(power);
       if (frequency < 250) frame_low += perceptual_power;
       else if (frequency <= 4000) {
@@ -370,10 +355,8 @@ void AnalyzeKeyAndTimbre(
         ++flatness_bins;
       } else frame_high += perceptual_power;
       if (frequency > 5000) continue;
-      const int midi = static_cast<int>(std::round(69.0 + 12.0 * std::log2(frequency / 440.0)));
-      const int pitch_class = (midi % 12 + 12) % 12;
-      const double weight = std::log1p(power);
-      chroma[pitch_class] += weight * rms;
+      const double weight = perceptual_power;
+      chroma[pitch_classes[bin]] += weight * rms;
       frame_chroma += weight;
     }
     const double frame_flatness = flatness_bins && arithmetic_sum > 0

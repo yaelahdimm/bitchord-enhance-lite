@@ -1,5 +1,7 @@
 package com.music.bitchord.ui.player
 
+import kotlin.math.floor
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -164,6 +166,9 @@ internal fun MeshGradientBackground(
     // Read in the draw lambda, not here: an Animatable read during draw
     // invalidates only the drawing, leaving composition out of the loop.
     val phase = remember { Animatable(0f) }
+    // Every redraw re-blurs the whole surface, so one is only spent once a blob has moved about a
+    // pixel. Under a blur this wide less than that cannot be seen, and it is most of the frames.
+    val driftDrawn by remember { derivedStateOf { steppedDrift(phase.value) } }
     LaunchedEffect(trackKey, reduceAnimation, continuous, animated, paused, mix, settled) {
         when {
             !animated || reduceAnimation -> phase.snapTo(0f)
@@ -221,7 +226,7 @@ internal fun MeshGradientBackground(
             Offset(0.25f, 0.75f),
         )
         val speeds = listOf(1f, -0.7f, 0.85f, -1.15f)
-        val drift = phase.value
+        val drift = driftDrawn
 
         val e = mix?.ease() ?: 0f
         val slots = held?.slots ?: if (directStill) tuned else animatedColors.map { it.value }
@@ -264,6 +269,12 @@ internal fun MeshGradientBackground(
         )
     }
 }
+
+/** [phase] held to steps of [DRIFT_STEP_RADIANS]. */
+internal fun steppedDrift(phase: Float): Float = floor(phase / DRIFT_STEP_RADIANS) * DRIFT_STEP_RADIANS
+
+/** About one pixel of a blob's travel across a 1080 px screen. */
+private const val DRIFT_STEP_RADIANS = 0.0065f
 
 private class LastLegacyAmbientColors(var colors: LegacyAmbientColors? = null)
 private class LegacyAmbientColors(val slots: List<Color>, val base: Color)

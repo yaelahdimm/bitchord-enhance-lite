@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -230,6 +231,8 @@ class PartySync(
                 // socket is already up, or when there is no party.
                 if (ListenTogether.state.value.inParty) ListenTogether.ensureConnected()
                 reconcile()
+                // Nothing to keep in step with outside a party.
+                ListenTogether.state.first { it.inParty }
             }
         }
     }

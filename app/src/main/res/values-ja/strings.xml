@@ -1746,4 +1746,14 @@
     <string name="connect_footer">同じWi-FiまたはEthernetネットワーク、このスマートフォンのテザリング、USBテザリングで利用できます。ペア設定したPCは、再起動やIPアドレスの変更後も自動で再接続します。</string>
     <string name="connect_download_pc">PC版BitChordをダウンロード</string>
     <string name="connect_download_pc_subtitle">デスクトップアプリ（GitHubで無料）</string>
+    <string name="app_updates">アプリのアップデート</string>
+    <string name="update_installed">アプリを開くたびに新しいバージョンも確認します。</string>
+    <string name="update_check_now">今すぐ確認</string>
+    <string name="update_checking">確認中…</string>
+    <string name="update_current">最新バージョンです</string>
+    <string name="update_check_offline">GitHubに接続できませんでした。接続を確認してもう一度お試しください</string>
+    <string name="update_check_error">確認に失敗しました（エラー %1$d）。後でもう一度お試しください</string>
+    <string name="update_now">アップデート</string>
+    <string name="bitchord_log">BitChordログ</string>
+    <string name="bitchord_log_subtitle">Automixの所要時間、メモリ使用量、前回アプリが停止した理由</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.player
 
+import com.music.bitchord.data.NativeMemory
 import com.music.bitchord.wear.WearBridge
 import com.music.bitchord.connect.LanConnect
 import android.content.Context
@@ -62,6 +63,8 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     private val main = Handler(Looper.getMainLooper())
 
     override val autoMixVisualState get() = AutoMixVisualFeed.state
+
+    override fun onPlayerShows(what: String) = NativeMemory.noteSoon(what)
 
     override fun onAutoMixScrubIntent() = AutoMixVisualFeed.cancel()
 
@@ -129,15 +132,10 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val karaokeEnabled get() = AppSettings.karaokeEnabled
         override val karaokeMix get() = AppSettings.karaokeMix
         override val karaokeStatus get() = AppSettings.karaokeStatus
-        override val karaokeUnsupported get() = com.music.bitchord.playback.karaoke.KaraokeDevice.unsupported
-        override val karaokeVocalsOnly get() = com.music.bitchord.playback.karaoke.KaraokeDevice.vocalsOnly
-        override fun setKaraokeEnabled(on: Boolean) {
-            // A phone that can't run it never switches it on; the button says why instead.
-            AppSettings.karaokeEnabled.value = on && AppSettings.karaokeFeature.value &&
-                !com.music.bitchord.playback.karaoke.KaraokeDevice.unsupported.value
-        }
-        override fun setKaraokeLevel(stem: com.music.bitchord.ui.player.KaraokeStem, value: Float) =
-            AppSettings.setKaraokeLevel(stem, value)
+        override val karaokeUnsupported = MutableStateFlow(true)
+        override val karaokeVocalsOnly = MutableStateFlow(false)
+        override fun setKaraokeEnabled(on: Boolean) = Unit
+        override fun setKaraokeLevel(stem: com.music.bitchord.ui.player.KaraokeStem, value: Float) = Unit
         override fun setMixViewOpen(open: Boolean) {
             AppSettings.mixViewOpen.value = open
         }
@@ -201,13 +199,14 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     }
 
     override val connectOutputs: StateFlow<List<ConnectOutputUi>> by lazy {
-        combine(LanConnect.peers, LanConnect.speakerPeer) { peers, speaker ->
+        combine(LanConnect.peers, LanConnect.speakerPeer, LanConnect.detached) { peers, speaker, detached ->
             peers.map { peer ->
                 ConnectOutputUi(
                     id = peer.id,
                     name = peer.name,
                     form = peer.form,
                     active = peer.id == speaker,
+                    linked = peer.id !in detached,
                     playing = peer.state?.takeIf { it.active && it.playing && peer.id != speaker }?.track?.title,
                 )
             }
@@ -215,6 +214,8 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     }
 
     override fun selectConnectOutput(id: String) = LanConnect.selectPeer(id)
+
+    override fun disconnectConnectOutputs() = LanConnect.detach()
 
     override val watchOutput: StateFlow<WatchOutputUi> by lazy {
         WearBridge.watchOutput

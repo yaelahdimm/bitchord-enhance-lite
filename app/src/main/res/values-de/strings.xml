@@ -1774,4 +1774,14 @@
     <string name="connect_footer">Funktioniert im selben WLAN- oder Ethernet-Netzwerk, über den Hotspot dieses Telefons und per USB-Tethering. Ein gekoppelter PC verbindet sich von selbst wieder, auch nach einem Neustart oder einem Wechsel der IP-Adresse.</string>
     <string name="connect_download_pc">BitChord für PC herunterladen</string>
     <string name="connect_download_pc_subtitle">Die Desktop-App, kostenlos auf GitHub</string>
+    <string name="app_updates">App-Updates</string>
+    <string name="update_installed">Nach neuen Versionen wird auch bei jedem Start der App gesucht.</string>
+    <string name="update_check_now">Jetzt prüfen</string>
+    <string name="update_checking">Wird geprüft…</string>
+    <string name="update_current">Du hast die neueste Version</string>
+    <string name="update_check_offline">GitHub ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut</string>
+    <string name="update_check_error">Prüfung fehlgeschlagen (Fehler %1$d). Versuche es später erneut</string>
+    <string name="update_now">Aktualisieren</string>
+    <string name="bitchord_log">BitChord-Protokoll</string>
+    <string name="bitchord_log_subtitle">Dauer von Automix, Speichernutzung und warum die App zuletzt beendet wurde</string>
 </resources>

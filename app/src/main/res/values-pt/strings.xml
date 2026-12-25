@@ -1784,4 +1784,14 @@
     <string name="connect_footer">Funciona na mesma rede Wi-Fi ou Ethernet, no hotspot deste celular e por ancoragem USB. Um PC pareado se reconecta sozinho, mesmo após reiniciar ou mudar de endereço IP.</string>
     <string name="connect_download_pc">Baixar o BitChord para PC</string>
     <string name="connect_download_pc_subtitle">O app para computador, grátis no GitHub</string>
+    <string name="app_updates">Atualizações do app</string>
+    <string name="update_installed">Novas versões também são procuradas sempre que o app é aberto.</string>
+    <string name="update_check_now">Verificar agora</string>
+    <string name="update_checking">Verificando…</string>
+    <string name="update_current">Você tem a versão mais recente</string>
+    <string name="update_check_offline">Não foi possível acessar o GitHub. Verifique sua conexão e tente de novo</string>
+    <string name="update_check_error">A verificação falhou (erro %1$d). Tente mais tarde</string>
+    <string name="update_now">Atualizar</string>
+    <string name="bitchord_log">Registro do BitChord</string>
+    <string name="bitchord_log_subtitle">Quanto tempo o Automix leva, uso de memória e por que o app parou da última vez</string>
 </resources>

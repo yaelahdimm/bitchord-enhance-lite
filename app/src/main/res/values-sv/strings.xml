@@ -1639,4 +1639,14 @@
     <string name="connect_footer">Fungerar i samma Wi-Fi- eller Ethernet-nätverk, via telefonens surfzon och via USB-internetdelning. En parkopplad dator återansluter själv, även efter omstart eller byte av IP-adress.</string>
     <string name="connect_download_pc">Ladda ner BitChord för dator</string>
     <string name="connect_download_pc_subtitle">Datorappen, gratis på GitHub</string>
+    <string name="app_updates">Appuppdateringar</string>
+    <string name="update_installed">Nya versioner söks också varje gång appen öppnas.</string>
+    <string name="update_check_now">Sök nu</string>
+    <string name="update_checking">Söker…</string>
+    <string name="update_current">Du har den senaste versionen</string>
+    <string name="update_check_offline">Det gick inte att nå GitHub. Kontrollera anslutningen och försök igen</string>
+    <string name="update_check_error">Sökningen misslyckades (fel %1$d). Försök igen senare</string>
+    <string name="update_now">Uppdatera</string>
+    <string name="bitchord_log">BitChord-logg</string>
+    <string name="bitchord_log_subtitle">Hur lång tid Automix tar, minnesanvändning och varför appen senast stoppades</string>
 </resources>

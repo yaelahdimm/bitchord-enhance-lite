@@ -1,3 +1,22 @@
+# BitChord Enhance by Yaelah.dim
+
+A lighter build of [BitChord](https://github.com/TeamBitChord/BitChord) for entry-level phones,
+first of all the Redmi Note 12. Same look, animations, effects, sound and Automix; no Karaoke.
+
+- **Based on** BitChord v1.12 by [Kushagra Singh](https://github.com/kushagrasinghx) and the
+  [BitChord contributors](https://github.com/TeamBitChord/BitChord/graphs/contributors). All credit for the app is theirs.
+  This is an unofficial build: please don't report its problems to them.
+- **Licence**: GPLv3, the same as BitChord, see [LICENSE](LICENSE). The complete source of every build is in this repository.
+- **Changed since v1.12** (from December 2026): Karaoke removed, less redrawing behind the player, less memory for
+  moving covers, faster Automix analysis at a lower priority, a build log in Settings, updates from this repository.
+- **Download**: the newest APK is on the `apk/...` branch named in
+  [`latest.json`](https://github.com/yaelahdimm/bitchord-enhance-lite/blob/updates/latest.json).
+- **Build**: `./gradlew :app:assembleLiteRelease -Pbitchord.bundleWear=false`
+
+The original README follows.
+
+---
+
 <div align="center">
 
 <br/>

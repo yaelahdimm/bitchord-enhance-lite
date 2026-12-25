@@ -1,5 +1,8 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.data.FieldLog
+import com.music.bitchord.data.LiteUpdates
+import com.music.bitchord.ui.components.LiteUpdateDialog
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.wear.WatchInstaller
@@ -445,6 +448,7 @@ fun SettingsScreen(
         }
     }
     var showListenBrainzTokenDialog by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
 
     val version = remember(context) {
         runCatching {
@@ -636,6 +640,19 @@ fun SettingsScreen(
 
             // The categories, each a page of its own — until there is a query,
             // when their rows answer here instead (below).
+            if (LiteUpdates.on) {
+                val updateTitle = stringResource(R.string.app_updates)
+                SearchableSettingsGroup(search) {
+                    row(updateTitle, "update", "version", "ota") {
+                        SettingsRow(
+                            icon = SfIcons.Download,
+                            title = updateTitle,
+                            subtitle = LiteUpdates.SIGNATURE,
+                            onClick = { showUpdateDialog = true },
+                        )
+                    }
+                }
+            }
             if (!searching) {
                 SettingsCategoryList(onOpen = onOpenSection)
                 if (watchAvailable) {
@@ -910,66 +927,12 @@ fun SettingsScreen(
                     }
                 }
             }
-            // Karaoke is opt-in while in beta: it works every song out on the phone as it
-            // plays, which only a fast one keeps up with for all four stems (a slower one
-            // finds the vocals alone), and it runs hot doing it. Turning it on says so
-            // first; turning it off needs no warning.
-            val karaokeTitle = stringResource(R.string.karaoke_setting)
-            row(karaokeTitle, "karaoke", "sing", "stems", "vocals", "beta") {
-                val karaokeFeature by AppSettings.karaokeFeature.collectAsStateWithLifecycle()
-                val karaokeUnsupported by com.music.bitchord.playback.karaoke.KaraokeDevice.unsupported
-                    .collectAsStateWithLifecycle()
-                val karaokeVocalsOnly by com.music.bitchord.playback.karaoke.KaraokeDevice.vocalsOnly
-                    .collectAsStateWithLifecycle()
-                val karaokeShortfalls by com.music.bitchord.playback.karaoke.KaraokeDevice.shortfalls
-                    .collectAsStateWithLifecycle()
-                val setKaraoke = { on: Boolean ->
-                    if (on) KaraokeAlert.asking = true else AppSettings.setKaraokeFeature(false)
-                }
-                SettingsRow(
-                    icon = SfIcons.MusicMicrophone,
-                    title = karaokeTitle,
-                    badge = stringResource(R.string.beta),
-                    subtitle = stringResource(
-                        when {
-                            karaokeUnsupported -> R.string.karaoke_setting_unsupported
-                            karaokeVocalsOnly -> R.string.karaoke_setting_vocals_only
-                            else -> R.string.karaoke_setting_subtitle
-                        },
-                    ),
-                    // On the vocals alone, every check the phone failed for the stems, with
-                    // what it measured, under the line that says so.
-                    subtitleContent = if (!karaokeUnsupported && karaokeVocalsOnly && karaokeShortfalls.isNotEmpty()) {
-                        {
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.karaoke_setting_vocals_only),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                for (shortfall in karaokeShortfalls) {
-                                    Text(
-                                        text = "• " + karaokeShortfallText(shortfall),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 2.dp),
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    trailing = { IosSwitch(checked = karaokeFeature, onCheckedChange = setKaraoke) },
-                    onClick = { setKaraoke(!karaokeFeature) },
-                )
-            }
-            // The weights Automix and Karaoke run live outside the APK (see
+            // The weights Automix runs live outside the APK (see
             // AutomixModels): switching either on fetches its own, and this row
             // lets them be fetched ahead of time, retried after a failure, or
             // removed to free the space.
             val automixModelTitle = stringResource(R.string.automix_model)
-            row(automixModelTitle, "automix", "karaoke", "model", "download", "storage", "free space") {
+            row(automixModelTitle, "automix", "model", "download", "storage", "free space") {
                 val modelMb = (AutomixModels.totalBytes / 1_000_000).toInt()
                 when (val model = automixModels) {
                     is AutomixModels.State.Downloading -> SettingsRow(
@@ -2294,6 +2257,17 @@ fun SettingsScreen(
                     onClick = { AppSettings.setShowNerdStats(!nerdStats) },
                 )
             }
+            if (FieldLog.on) {
+                val logTitle = stringResource(R.string.bitchord_log)
+                row(logTitle, "log", "debug", "crash", "error") {
+                    SettingsRow(
+                        icon = SfIcons.Info,
+                        title = logTitle,
+                        subtitle = stringResource(R.string.bitchord_log_subtitle),
+                        onClick = { context.startActivity(Intent().setClassName(context, FieldLog.SCREEN)) },
+                    )
+                }
+            }
             val appIconTitle = stringResource(R.string.app_icon)
             row(appIconTitle, "icon", "launcher", "logo") {
                 var selectedIcon by remember { mutableStateOf(AppIcon.current(context)) }
@@ -2382,13 +2356,20 @@ fun SettingsScreen(
         if (section == null && searchQuery.isBlank()) {
         Text(
             text = buildAnnotatedString {
-                append("bitchord $version  ")
+                // Upstream's credits and links stay under the line of whoever built this one.
+                if (LiteUpdates.on) append("${LiteUpdates.SIGNATURE}\nBased on BitChord, GPLv3  ") else append("bitchord $version  ")
                 val linkStyles = TextLinkStyles(
                     style = SpanStyle(
                         color = MaterialTheme.colorScheme.primary,
                         textDecoration = TextDecoration.Underline,
                     ),
                 )
+                if (LiteUpdates.on) {
+                    withLink(LinkAnnotation.Url("https://github.com/${LiteUpdates.REPO}", linkStyles)) {
+                        append("Source")
+                    }
+                    append("  ")
+                }
                 withLink(LinkAnnotation.Url("https://github.com/TeamBitChord/BitChord", linkStyles)) {
                     append("GitHub")
                 }
@@ -2440,8 +2421,8 @@ fun SettingsScreen(
         )
     }
 
-    // Deleting also turns Automix and Karaoke off: left on, they would simply
-    // download their models again.
+    // Deleting also turns Automix off: left on, it would simply fetch its
+    // models again.
     if (confirmDeleteAutomixModel) {
         AlertDialog(
             onDismissRequest = { confirmDeleteAutomixModel = false },
@@ -2458,7 +2439,6 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     confirmDeleteAutomixModel = false
                     AppSettings.setSmartFadeEnabled(false)
-                    AppSettings.karaokeEnabled.value = false
                     AutomixModels.delete()
                 }) {
                     Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
@@ -2549,6 +2529,8 @@ fun SettingsScreen(
             },
         )
     }
+
+    if (showUpdateDialog) LiteUpdateDialog(onDismiss = { showUpdateDialog = false })
 
     if (showListenBrainzTokenDialog) {
         var tokenInput by remember { mutableStateOf(listenBrainzToken) }
@@ -3656,24 +3638,5 @@ internal fun <T> ChoiceGroup(
                 }
             }
         }
-    }
-}
-
-/** One check this phone failed for Karaoke's stems, with what it measured and what it needs. */
-@Composable
-private fun karaokeShortfallText(shortfall: com.music.bitchord.playback.karaoke.KaraokeDevice.Shortfall): String {
-    val device = com.music.bitchord.playback.karaoke.KaraokeDevice
-    return when (shortfall) {
-        com.music.bitchord.playback.karaoke.KaraokeDevice.Shortfall.LowRamDevice ->
-            stringResource(R.string.karaoke_reason_low_ram)
-        is com.music.bitchord.playback.karaoke.KaraokeDevice.Shortfall.Memory ->
-            stringResource(R.string.karaoke_reason_memory, "%.1f".format(shortfall.bytes / 1e9), device.REQUIRED_MEMORY_GB)
-        is com.music.bitchord.playback.karaoke.KaraokeDevice.Shortfall.Cores ->
-            stringResource(R.string.karaoke_reason_cores, shortfall.count, device.REQUIRED_CORES)
-        com.music.bitchord.playback.karaoke.KaraokeDevice.Shortfall.Not64Bit ->
-            stringResource(R.string.karaoke_reason_32bit)
-        is com.music.bitchord.playback.karaoke.KaraokeDevice.Shortfall.TooSlow -> shortfall.speed?.let {
-            stringResource(R.string.karaoke_reason_too_slow, "%.2f".format(it), shortfall.threads, "%.1f".format(device.REQUIRED_SPEED))
-        } ?: stringResource(R.string.karaoke_reason_too_slow_untimed)
     }
 }

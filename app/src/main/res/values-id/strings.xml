@@ -1745,4 +1745,14 @@
     <string name="connect_footer">Berfungsi di jaringan Wi-Fi atau Ethernet yang sama, di hotspot ponsel ini, dan lewat tethering USB. PC yang sudah tersambung akan terhubung kembali sendiri, bahkan setelah dimulai ulang atau berganti alamat IP.</string>
     <string name="connect_download_pc">Unduh BitChord untuk PC</string>
     <string name="connect_download_pc_subtitle">Aplikasi desktop, gratis di GitHub</string>
+    <string name="app_updates">Pembaruan aplikasi</string>
+    <string name="update_installed">Versi baru juga dicari setiap kali aplikasi dibuka.</string>
+    <string name="update_check_now">Cek sekarang</string>
+    <string name="update_checking">Lagi ngecek…</string>
+    <string name="update_current">Udah versi paling baru</string>
+    <string name="update_check_offline">GitHub ga kejangkau. Cek koneksi terus coba lagi</string>
+    <string name="update_check_error">Gagal ngecek (error %1$d). Coba lagi nanti</string>
+    <string name="update_now">Perbarui</string>
+    <string name="bitchord_log">Log BitChord</string>
+    <string name="bitchord_log_subtitle">Lama kerja Automix, pemakaian memori, dan penyebab aplikasi terakhir berhenti</string>
 </resources>

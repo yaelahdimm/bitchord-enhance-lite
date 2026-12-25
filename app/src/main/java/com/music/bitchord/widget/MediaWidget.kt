@@ -12,12 +12,18 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.music.bitchord.MainActivity
 import com.music.bitchord.R
+import com.music.bitchord.data.FieldLog
 import com.music.bitchord.playback.PlayerDeepLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
@@ -67,7 +73,11 @@ abstract class MediaWidget : AppWidgetProvider() {
 
     /** A widget that has been dragged off the home screen has no last cover. */
     override fun onDeleted(context: Context, ids: IntArray) {
-        for (id in ids) lastArt.remove(id)
+        for (id in ids) {
+            lastArt.remove(id)
+            retries.remove(id)?.waiting = false
+            stopMotion(id)
+        }
     }
 
     override fun onDisabled(context: Context) {
@@ -173,12 +183,43 @@ abstract class MediaWidget : AppWidgetProvider() {
                 }
                 // Out of time. The widgets left keep what they are already
                 // showing, which is the same thing they would keep if their
-                // render had timed out.
-                if (budget <= 0L) return
-                withTimeoutOrNull(budget) { render(context, manager, id, snapshot, key, fallbackWidthDp) }
+                // render had timed out, and are tried again as those are.
+                val drawn = budget > 0L &&
+                    withTimeoutOrNull(budget) { render(context, manager, id, snapshot, key, fallbackWidthDp) } == true
+                if (drawn) retries.remove(id)?.waiting = false else retryLater(context, id, key, fallbackWidthDp)
             }
         }
 
+        /**
+         * Draws widget [id] once more a little later, a few times over: a widget whose cover didn't
+         * come would otherwise stand without one until the next song.
+         */
+        private fun retryLater(context: Context, id: Int, key: String, fallbackWidthDp: Int) {
+            val before = retries[id]?.takeIf { it.key == key }
+            if (before?.waiting == true) return
+            val turn = before?.turn?.plus(1) ?: 0
+            val wait = RETRY_DELAYS_MS.getOrNull(turn) ?: return
+            val retry = Retry(key, turn)
+            retries.put(id, retry)?.waiting = false
+            scope.launch {
+                delay(wait)
+                // Settled meanwhile, or another song's turn.
+                if (!retry.waiting) return@launch
+                retry.waiting = false
+                MediaWidgetArt.forgive(key)
+                render(context, intArrayOf(id), fallbackWidthDp, deadline = null)
+            }
+        }
+
+        private class Retry(val key: String, val turn: Int) {
+            @Volatile
+            var waiting = true
+        }
+
+        private val retries = ConcurrentHashMap<Int, Retry>()
+        private val RETRY_DELAYS_MS = longArrayOf(2_000, 5_000, 15_000, 40_000)
+
+        /** Whether the cover, if the song has one, is on the widget. */
         private suspend fun render(
             context: Context,
             manager: AppWidgetManager,
@@ -186,7 +227,7 @@ abstract class MediaWidget : AppWidgetProvider() {
             snapshot: MediaWidgetSnapshot,
             key: String,
             fallbackWidthDp: Int,
-        ) {
+        ): Boolean {
             val size = measure(context, manager, id, fallbackWidthDp)
             val cached = MediaWidgetArt.peek(key, size.widthPx, size.heightPx, size.bandPx)
             if (cached == null) {
@@ -216,8 +257,68 @@ abstract class MediaWidget : AppWidgetProvider() {
                 cornerRadiusPx = size.cornerRadiusPx,
             )
             lastArt[id] = art
-            manager.push(id, views(context, snapshot, size, art))
+            // Only a picture that isn't the stand-in for one is remembered.
+            val hasCover = snapshot.artworkUrl.isNullOrBlank() ||
+                MediaWidgetArt.peek(key, size.widthPx, size.heightPx, size.bandPx) != null
+            if (!MediaWidgetMotion.wanted(context, snapshot)) {
+                motionJobs.remove(id)?.cancel()
+                manager.push(id, views(context, snapshot, size, art))
+                return hasCover
+            }
+            val moving = MediaWidgetMotion.peek(id, snapshot, size.widthPx, size.heightPx)
+            if (moving == null || !manager.push(id, views(context, snapshot, size, art, moving))) {
+                manager.push(id, views(context, snapshot, size, art))
+            }
+            if (moving == null) startMotion(context, manager, id, snapshot, size, art)
+            return hasCover
         }
+
+        /**
+         * Gets the cover moving once its pictures are there, which takes the clip's own length and
+         * so can't be waited for in a render. The still one stands until then.
+         */
+        private fun startMotion(
+            context: Context,
+            manager: AppWidgetManager,
+            id: Int,
+            snapshot: MediaWidgetSnapshot,
+            size: WidgetSize,
+            art: Bitmap,
+        ) {
+            val running = motionJobs[id]
+            if (running?.isActive == true && running.mediaId == snapshot.mediaId) return
+            running?.cancel()
+            motionJobs[id] = MotionJob(
+                snapshot.mediaId,
+                scope.launch {
+                    // Skipping through songs should not fetch every one's clip.
+                    delay(MOTION_SETTLE_MS)
+                    // Nobody sees the widget with the app over it, and there the player may be running
+                    // the same clip: a second decoder beside it can wait until the listener leaves the
+                    // app, or stays with the song.
+                    withTimeoutOrNull(MOTION_BEHIND_APP_MS) {
+                        ProcessLifecycleOwner.get().lifecycle.currentStateFlow.first { !it.isAtLeast(Lifecycle.State.STARTED) }
+                    }
+                    val frames = MediaWidgetMotion.load(context, id, snapshot, size.widthPx, size.heightPx, size.bandPx)
+                        ?: return@launch
+                    val now = MediaWidgetSnapshot.load(context)
+                    if (now.mediaId != snapshot.mediaId || !MediaWidgetMotion.wanted(context, now)) return@launch
+                    manager.push(id, views(context, now, size, art, frames))
+                },
+            )
+        }
+
+        private class MotionJob(val mediaId: String?, private val job: Job) {
+            val isActive get() = job.isActive
+            fun cancel() = job.cancel()
+        }
+
+        private fun stopMotion(id: Int) {
+            motionJobs.remove(id)?.cancel()
+            MediaWidgetMotion.drop(id)
+        }
+
+        private val motionJobs = ConcurrentHashMap<Int, MotionJob>()
 
         // ---- views ----
 
@@ -226,11 +327,25 @@ abstract class MediaWidget : AppWidgetProvider() {
             snapshot: MediaWidgetSnapshot,
             size: WidgetSize,
             art: Bitmap?,
+            moving: List<Bitmap>? = null,
         ): RemoteViews {
             val layout =
                 if (size.wide) R.layout.widget_media_wide else R.layout.widget_media_compact
             val views = RemoteViews(context.packageName, layout)
             art?.let { views.setImageViewBitmap(R.id.widget_art, it) }
+            // Always emptied first: the launcher may put this on top of what it already shows.
+            views.removeAllViews(R.id.widget_motion)
+            if (moving != null) {
+                val flipper = RemoteViews(context.packageName, R.layout.widget_motion)
+                for (picture in moving) {
+                    flipper.addView(
+                        R.id.widget_motion_frames,
+                        RemoteViews(context.packageName, R.layout.widget_motion_frame)
+                            .apply { setImageViewBitmap(R.id.widget_motion_frame, picture) },
+                    )
+                }
+                views.addView(R.id.widget_motion, flipper)
+            }
 
             // Both layouts carry the title; only the wide one has room for the
             // artist beneath it.
@@ -338,9 +453,10 @@ abstract class MediaWidget : AppWidgetProvider() {
          * taking the process down for — and this runs from a broadcast, where an
          * escaping exception is a crash.
          */
-        private fun AppWidgetManager.push(id: Int, views: RemoteViews) {
+        private fun AppWidgetManager.push(id: Int, views: RemoteViews): Boolean =
             runCatching { updateAppWidget(id, views) }
-        }
+                .onFailure { FieldLog.add("widget", "not taken: $it") }
+                .isSuccess
 
         // ---- measuring ----
 
@@ -451,6 +567,10 @@ abstract class MediaWidget : AppWidgetProvider() {
         private val lastArt = ConcurrentHashMap<Int, Bitmap>()
 
         private const val MAX_BITMAP_PX = 1_200f
+
+        /** How long a song has to stay before its clip is fetched for the widget. */
+        private const val MOTION_SETTLE_MS = 2_000L
+        private const val MOTION_BEHIND_APP_MS = 15_000L
 
         private const val ALPHA_ENABLED = 255
         private const val ALPHA_DISABLED = 90

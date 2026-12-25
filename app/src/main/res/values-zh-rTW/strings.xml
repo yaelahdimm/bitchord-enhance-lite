@@ -1745,4 +1745,14 @@
     <string name="connect_footer">適用於相同的 Wi-Fi 或乙太網路、這支手機的熱點，以及 USB 網路共用。已配對的電腦會自動重新連線，即使重新啟動或 IP 位址變更後也一樣。</string>
     <string name="connect_download_pc">下載電腦版 BitChord</string>
     <string name="connect_download_pc_subtitle">桌面應用程式，在 GitHub 上免費取得</string>
+    <string name="app_updates">應用程式更新</string>
+    <string name="update_installed">每次開啟應用程式時也會檢查新版本。</string>
+    <string name="update_check_now">立即檢查</string>
+    <string name="update_checking">正在檢查…</string>
+    <string name="update_current">已是最新版本</string>
+    <string name="update_check_offline">無法連線至 GitHub。請檢查網路後再試一次</string>
+    <string name="update_check_error">檢查失敗（錯誤 %1$d）。請稍後再試</string>
+    <string name="update_now">更新</string>
+    <string name="bitchord_log">BitChord 記錄</string>
+    <string name="bitchord_log_subtitle">Automix 耗時、記憶體用量以及應用程式上次停止的原因</string>
 </resources>

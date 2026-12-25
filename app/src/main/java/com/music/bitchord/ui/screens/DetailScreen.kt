@@ -70,6 +70,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1009,9 +1010,8 @@ private fun ReleaseHeader(
                 // Beside the still rather than inside its layer: a clip's
                 // TextureView takes no Compose mask, so it dissolves itself.
                 canvas?.let { clip ->
-                    CanvasArtworkPlayer(
+                    PageClip(
                         canvas = clip,
-                        isPlaying = true,
                         bottomFade = FULL_BLEED_FADE_FRACTION,
                         onCoverChanged = { canvasCover = it },
                         modifier = Modifier.matchParentSize(),
@@ -1049,9 +1049,8 @@ private fun ReleaseHeader(
             // unlike the player's sleeve there is no transport here to follow,
             // and the page is only up while it's being read.
             canvas?.let { clip ->
-                CanvasArtworkPlayer(
+                PageClip(
                     canvas = clip,
-                    isPlaying = true,
                     modifier = Modifier.matchParentSize(),
                 )
             }
@@ -1531,9 +1530,8 @@ private fun PageBackground(
             // running: unlike the player's sleeve there is no transport here
             // to follow, and the page is only up while it's being read.
             canvas?.let { clip ->
-                CanvasArtworkPlayer(
+                PageClip(
                     canvas = clip,
-                    isPlaying = true,
                     modifier = Modifier.matchParentSize(),
                 )
             }
@@ -2537,3 +2535,45 @@ private fun List<Song>.playtime(): String? {
         else -> stringResource(R.string.hours_minutes_short, (minutes / 60).toInt(), (minutes % 60).toInt())
     }
 }
+
+/**
+ * Whether Now Playing is fully up over the page. Nothing of the page is drawn then, so nothing
+ * of it needs to go on being decoded either.
+ */
+internal val LocalCoveredByPlayer = compositionLocalOf { false }
+
+/**
+ * A page's moving cover, let go of while Now Playing covers the page: a full-size clip holds
+ * around 250 MB of graphics memory, on top of the one the player itself shows. The still under
+ * it takes over, and the clip fades back in once the page is on screen again.
+ */
+@Composable
+private fun PageClip(
+    canvas: CanvasArtwork,
+    modifier: Modifier,
+    bottomFade: Float = 0f,
+    onCoverChanged: (Float) -> Unit = {},
+) {
+    val covered = LocalCoveredByPlayer.current
+    // Mounted from the start on a page nobody has covered, as it always was.
+    var mounted by remember { mutableStateOf(!covered) }
+    LaunchedEffect(covered) {
+        delay(if (covered) CLIP_RELEASE_DELAY_MS else CLIP_RETURN_DELAY_MS)
+        mounted = !covered
+    }
+    if (!mounted) return
+    CanvasArtworkPlayer(
+        canvas = canvas,
+        isPlaying = true,
+        modifier = modifier,
+        bottomFade = bottomFade,
+        onCoverChanged = onCoverChanged,
+        pausedForTransition = covered,
+    )
+}
+
+/** A quick look at the player and back keeps the clip. */
+private const val CLIP_RELEASE_DELAY_MS = 1_000L
+
+/** Building a player blocks the main thread: not on the first frames of the player closing. */
+private const val CLIP_RETURN_DELAY_MS = 400L

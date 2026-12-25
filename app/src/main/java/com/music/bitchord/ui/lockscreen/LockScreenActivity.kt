@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -38,7 +39,8 @@ import com.music.bitchord.ui.theme.BitChordTheme
  *
  * Its own task, out of Recents, and never a way into the rest of the app: the
  * library stays behind the lock. It closes itself the moment the phone is
- * unlocked by any route — the swipe, a fingerprint, a face — and Back puts the
+ * unlocked by any route — the swipe, a fingerprint, a face — or the screen goes
+ * dark, which leaves the always-on display to the system, and Back puts the
  * system lock screen back on top for the rest of this lock.
  */
 class LockScreenActivity : ComponentActivity() {
@@ -58,9 +60,13 @@ class LockScreenActivity : ComponentActivity() {
     private var receiverRegistered = false
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_USER_PRESENT) {
-                LockScreenController.onUserPresent()
-                finishQuietly()
+            when (intent.action) {
+                Intent.ACTION_USER_PRESENT -> {
+                    LockScreenController.onUserPresent()
+                    finishQuietly()
+                }
+                // Out of the always-on display's way; the next screen-on brings it back.
+                Intent.ACTION_SCREEN_OFF -> finishQuietly()
             }
         }
     }
@@ -85,9 +91,9 @@ class LockScreenActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.navigationBars())
         }
 
-        // Already unlocked by the time it got here (a lock that waits a few
-        // seconds, or a fast fingerprint): nothing to stand over.
-        if (!keyguardLocked()) {
+        // Already unlocked by the time it got here (a fast fingerprint), or
+        // dark again: nothing to stand over.
+        if (!keyguardLocked() || !screenOn()) {
             finishQuietly()
             return
         }
@@ -95,7 +101,7 @@ class LockScreenActivity : ComponentActivity() {
         ContextCompat.registerReceiver(
             this,
             unlockReceiver,
-            IntentFilter(Intent.ACTION_USER_PRESENT),
+            IntentFilter(Intent.ACTION_USER_PRESENT).apply { addAction(Intent.ACTION_SCREEN_OFF) },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         receiverRegistered = true
@@ -153,6 +159,9 @@ class LockScreenActivity : ComponentActivity() {
         if (torchCamera != null) runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
         super.onDestroy()
     }
+
+    private fun screenOn(): Boolean =
+        (getSystemService(POWER_SERVICE) as? PowerManager)?.isInteractive != false
 
     private fun keyguardLocked(): Boolean =
         (getSystemService(KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true

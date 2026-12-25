@@ -38,6 +38,9 @@ interface PlayerHost {
     /** Optional in-process feed; platforms without AutoMix leave it absent. */
     val autoMixVisualState: StateFlow<AutoMixVisualState?>? get() = null
 
+    /** The player opened, changed panels, or closed: for the phone's memory log. */
+    fun onPlayerShows(what: String) = Unit
+
     /** Visual-only seek intent, before the scrubber dispatches its transport command. */
     fun onAutoMixScrubIntent() = Unit
 
@@ -170,6 +173,9 @@ interface PlayerHost {
     /** Make that PC the speaker. */
     fun selectConnectOutput(id: String) = Unit
 
+    /** Lets go of every PC, whatever plays playing on where it is, until one is picked again. */
+    fun disconnectConnectOutputs() = Unit
+
     /** The device picker the output drawer's Cast row opens, in the pipeline dialog's card. */
     @Composable
     fun CastDialog(hazeState: HazeState, onDismiss: () -> Unit) = Unit
@@ -248,6 +254,8 @@ data class ConnectOutputUi(
     val form: String,
     /** The music is on it now. */
     val active: Boolean,
+    /** False once disconnected by hand: in reach, but following nothing until picked. */
+    val linked: Boolean = true,
     /** What it is playing by itself, when it is: shown under its name. */
     val playing: String? = null,
 )

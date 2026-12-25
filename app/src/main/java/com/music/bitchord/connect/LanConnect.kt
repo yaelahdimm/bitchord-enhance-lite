@@ -1,5 +1,6 @@
 package com.music.bitchord.connect
 
+import com.music.bitchord.data.FieldLog
 import android.content.ComponentName
 import android.content.Context
 import android.media.AudioManager
@@ -35,9 +36,7 @@ import com.music.bitchord.playback.toggleAutoplay
 import com.music.bitchord.playback.toggleShuffle
 import com.music.bitchord.wear.WearBridge
 import io.ktor.server.application.install
-import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
-import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.server.websocket.WebSockets
@@ -87,6 +86,9 @@ object LanConnect {
 
     /** How often the playhead is compared with what the computer was last told. */
     private const val PUBLISH_TICK_MS = 250L
+
+    /** The same while nothing plays here. */
+    private const val STILL_TICK_MS = 1_000L
 
     /** How far the computer's idea of the playhead may stray before it is corrected. */
     private const val DRIFT_MS = 250L
@@ -143,6 +145,14 @@ object LanConnect {
     /** That desktop's volume, 0..1, while it is the speaker. */
     val speakerVolume: StateFlow<Float?> = _speakerVolume.asStateFlow()
 
+    private val _detached = MutableStateFlow<Set<String>>(emptySet())
+    /**
+     * The desktops disconnected by hand. The link to one stays up, so it can
+     * still be picked, but neither side follows, pauses or drives the other
+     * until it is.
+     */
+    val detached: StateFlow<Set<String>> = _detached.asStateFlow()
+
     private lateinit var app: Context
     private var store: ConnectStore? = null
     // Logged rather than thrown: nothing Connect does is worth the app.
@@ -171,6 +181,7 @@ object LanConnect {
         }
         _name.value = s.customName ?: ConnectStore.systemName(app)
         _paired.value = s.paired()
+        _detached.value = s.detached
         if (s.enabled) start()
     }
 
@@ -198,6 +209,7 @@ object LanConnect {
         val s = store ?: return
         s.forget(id)
         _paired.value = s.paired()
+        setDetached(_detached.value - id)
         sessions[id]?.close("forgotten")
     }
 
@@ -222,6 +234,7 @@ object LanConnect {
             val name = _peers.value.firstOrNull { it.id == peer }?.name ?: "PC"
             toast(app.getString(R.string.connect_track_not_portable, name))
         },
+        later = { delayMs, run -> main.postDelayed(run, delayMs) },
         onChanged = {
             val active = speaker?.takeIf { it.active }
             _speakerPeer.value = active?.peerId
@@ -237,9 +250,32 @@ object LanConnect {
         _speakerVolume.value = null
     }
 
-    /** The output drawer's row for a desktop. Main thread. */
+    private fun setDetached(ids: Set<String>) {
+        if (ids == _detached.value) return
+        _detached.value = ids
+        store?.detached = ids
+    }
+
+    /**
+     * Disconnects this phone from every desktop, until one is picked here or
+     * sends its music over. Whatever is playing, on either side, plays on.
+     * Main thread.
+     */
+    fun detach() {
+        val driven = speaker?.takeIf { it.active }?.peerId
+        setDetached(_detached.value + _peers.value.map { it.id } + _paired.value.map { it.id })
+        speaker?.letGo()
+        // One showing this phone's music would go on showing it: only a lost
+        // link makes a desktop stop, and it dials back in a moment later.
+        _peers.value.forEach { if (it.id != driven && mirrorsPhone(it.state)) sessions[it.id]?.close("detached") }
+        publishNow()
+        FieldLog.add("connect", if (driven != null) "disconnected, computer plays on" else "disconnected")
+    }
+
+    /** The output drawer's row for a desktop: connects to it, or disconnects when it is the one playing. Main thread. */
     fun selectPeer(id: String) {
-        if (speaker?.peerId == id && speaker?.active == true) return
+        if (speaker?.peerId == id && speaker?.active == true) return detach()
+        setDetached(_detached.value - id)
         // One speaker at a time: a receiver lets go first, and the desktop
         // picks the queue up from where the phone's player is.
         if (CastController.state.value.casting) CastController.disconnect(resumeHere = false)
@@ -248,10 +284,17 @@ object LanConnect {
         if (s == null) {
             // The playback service isn't up (nothing has played yet): wake it
             // and try again once its speaker exists.
-            withController { main.post { speaker?.start(id) } }
+            withController { main.post { speaker?.let { startOn(it, id) } } }
             return
         }
-        s.start(id)
+        startOn(s, id)
+    }
+
+    private fun startOn(speaker: PcSpeaker, id: String) {
+        val peer = _peers.value.firstOrNull { it.id == id }
+        speaker.start(id, peer?.state, peer?.stateAt ?: 0L, peer?.queue)
+        publishNow()
+        FieldLog.add("connect", if (peer?.state?.playing == true) "computer was playing" else "computer was not playing")
     }
 
     /**
@@ -265,6 +308,7 @@ object LanConnect {
     }
 
     private fun followPeer(id: String) {
+        if (id in _detached.value) return
         val peer = _peers.value.firstOrNull { it.id == id } ?: return
         val state = peer.state?.takeIf { it.active && it.playing } ?: return
         if (speaker?.active == true) return
@@ -278,12 +322,12 @@ object LanConnect {
                 main.post {
                     val now = _peers.value.firstOrNull { it.id == id }
                     val st = now?.state?.takeIf { it.active && it.playing } ?: return@post
-                    if (speaker?.active != true) speaker?.attach(id, st, now.queue)
+                    if (speaker?.active != true && id !in _detached.value) speaker?.attach(id, st, now.stateAt, now.queue)
                 }
             }
             return
         }
-        s.attach(id, state, peer.queue)
+        s.attach(id, state, peer.stateAt, peer.queue)
     }
 
     /** Take the music back from the desktop onto this phone. */
@@ -419,30 +463,23 @@ object LanConnect {
         if (server != null) return
         _enabled.value = true
         scope.launch {
-            // The default port only if nothing holds it — another BitChord on
-            // this phone, say the installed build beside a dev one. CIO binds
-            // in a coroutine of its own after start() returns, so a taken port
-            // never reaches the runCatching below: it crashed the app instead
-            // of falling back to a port of the system's choosing.
-            val candidates = listOf(ConnectProtocol.DEFAULT_PORT).filter(::portFree) + 0
-            val started = candidates.firstNotNullOfOrNull { candidate ->
-                runCatching {
-                    embeddedServer(CIO, port = candidate, host = "0.0.0.0") {
-                        install(WebSockets) {
-                            pingPeriod = 10.seconds
-                            timeout = 25.seconds
-                            maxFrameSize = 2L * 1024 * 1024
-                        }
-                        routing {
-                            webSocket(ConnectProtocol.PATH) {
-                                // A desktop scanning the network says hello and hangs up;
-                                // a dropped link mid-handshake is not worth a stack trace.
-                                runCatching { handle(this) }
-                                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.d(TAG, "session ended: ${it.message}") }
-                            }
-                        }
-                    }.also { it.start(wait = false) }
-                }.onFailure { Log.w(TAG, "port $candidate: ${it.message}") }.getOrNull()
+            val started = startConnectServer(
+                ports = listOf(ConnectProtocol.DEFAULT_PORT, 0),
+                onFailure = { candidate, error -> Log.w(TAG, "port $candidate: ${error.message}") },
+            ) {
+                install(WebSockets) {
+                    pingPeriod = 10.seconds
+                    timeout = 25.seconds
+                    maxFrameSize = 2L * 1024 * 1024
+                }
+                routing {
+                    webSocket(ConnectProtocol.PATH) {
+                        // A desktop scanning the network says hello and hangs up;
+                        // a dropped link mid-handshake is not worth a stack trace.
+                        runCatching { handle(this) }
+                            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.d(TAG, "session ended: ${it.message}") }
+                    }
+                }
             }
             if (started == null) {
                 _enabled.value = false
@@ -454,11 +491,6 @@ object LanConnect {
             withContext(Dispatchers.Main) { registerNsd() }
         }
     }
-
-    /** Whether [port] can be listened on right now. */
-    private fun portFree(port: Int): Boolean = runCatching {
-        java.net.ServerSocket().use { it.bind(java.net.InetSocketAddress(port)) }
-    }.isSuccess
 
     private fun stop() {
         _enabled.value = false
@@ -610,6 +642,7 @@ object LanConnect {
                 ),
             )
             _paired.value = s.paired()
+            onMain { setDetached(_detached.value - hello.id) }
             return key
         } finally {
             _pairing.value = null
@@ -715,10 +748,10 @@ object LanConnect {
                 speaker?.takeIf { it.peerId == from }?.onQueue(message)
             }
             is Load -> receiveLoad(from, message)
-            is Control -> receiveControl(message)
+            is Control -> if (from !in _detached.value) receiveControl(message)
             is Release -> {
                 // The desktop took the music back from this phone.
-                if (speaker?.peerId != from || speaker?.active != true) withController { it.pause() }
+                if (from !in _detached.value && (speaker?.peerId != from || speaker?.active != true)) withController { it.pause() }
             }
             is DeviceInfo -> {
                 store?.rename(from, message.name)
@@ -740,6 +773,15 @@ object LanConnect {
 
     /** A desktop handing its music to this phone. */
     private fun receiveLoad(from: String, load: Load) {
+        // Somebody at the desk picked this phone: as good as picking the desktop here.
+        setDetached(_detached.value - from)
+        // As when this phone connects to a playing desktop ([PcSpeaker]): the music that is
+        // playing stays, and the paused one gives way. The desktop is this phone's remote either way.
+        val here = controller?.takeIf { it.isConnected }
+        if (!load.playing && speaker?.active != true && here?.isPlaying == true) {
+            publishNow()
+            return
+        }
         if (speaker?.active == true) speaker?.stop(resumeHere = false)
         if (CastController.state.value.casting) CastController.disconnect(resumeHere = false)
         if (WearBridge.watchOutput.value.active) WearBridge.leaveWatchOutput()
@@ -879,8 +921,11 @@ object LanConnect {
             while (isActive) {
                 // The playhead is checked four times a second; the queue,
                 // which only changes on an event, once a second.
-                publish(force = false, queue = tick++ % 4 == 0)
-                delay(PUBLISH_TICK_MS)
+                // A paused playhead only moves on an event, which is sent as it
+                // happens: once a second is enough for the rest.
+                val still = lastSent?.playing == false
+                publish(force = false, queue = still || tick++ % 4 == 0)
+                delay(if (still) STILL_TICK_MS else PUBLISH_TICK_MS)
             }
         }
         autoplayWatch?.cancel()
@@ -892,7 +937,7 @@ object LanConnect {
                 if (first) {
                     first = false
                 } else {
-                    sessions.values.forEach { it.send(Control("autoplay", autoplay = on)) }
+                    attachedSessions().forEach { it.send(Control("autoplay", autoplay = on)) }
                 }
             }
         }
@@ -945,7 +990,7 @@ object LanConnect {
         if (force || changed) {
             lastSent = state
             lastSentAt = now
-            sessions.values.forEach { it.send(state) }
+            sessions.forEach { (id, session) -> session.send(if (id in _detached.value) state.hidden() else state) }
         }
 
         // The queue, when its window moved or changed.
@@ -955,7 +1000,7 @@ object LanConnect {
         if (count == 0 || current < 0 || remote) {
             if (lastQueueIds != emptyList<String>() && !remote) {
                 lastQueueIds = emptyList()
-                sessions.values.forEach { it.send(Queue(emptyList(), 0)) }
+                attachedSessions().forEach { it.send(Queue(emptyList(), 0)) }
             }
             return
         }
@@ -967,9 +1012,11 @@ object LanConnect {
             lastQueueIds = ids
             windowStart = start
             val queue = Queue(items.map { it.toSong().toConnect() }, current - start)
-            sessions.values.forEach { it.send(queue) }
+            attachedSessions().forEach { it.send(queue) }
         }
     }
+
+    private fun attachedSessions(): List<Session> = sessions.filterKeys { it !in _detached.value }.values.toList()
 
     private fun localVolume(): Float {
         val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 1f
@@ -1005,6 +1052,12 @@ object LanConnect {
         main.post { Toast.makeText(app, message, Toast.LENGTH_SHORT).show() }
     }
 }
+
+/** What a desktop disconnected by hand is told: nothing plays here, so it neither pauses for this phone nor shows it. */
+internal fun State.hidden() = State(active = false, playing = false, volume = volume)
+
+/** Whether a desktop in [state] is showing this phone's music: it has a track up, and isn't the one playing it. */
+internal fun mirrorsPhone(state: State?): Boolean = state != null && !state.active && state.track != null
 
 /** What a desktop needs to find and show one of this phone's tracks. */
 internal fun Song.toConnect() = ConnectTrack(

@@ -1,5 +1,8 @@
 package com.music.bitchord.widget
 
+import kotlinx.coroutines.CancellationException
+import com.music.bitchord.data.FieldLog
+import coil3.request.ErrorResult
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -126,6 +129,28 @@ internal object MediaWidgetArt {
         return rounded
     }
 
+    /** [source] cropped from its centre to [width] x [height], as small as a picture gets. */
+    fun cropped(source: Bitmap, width: Int, height: Int): Bitmap =
+        Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565).also { Canvas(it).fillCentreCropped(source) }
+
+    /**
+     * One picture of a moving cover: [over] on [under] at [amount], with the blur and shade
+     * [render] gives a still. Its corners are left to the layout, having no transparency to cut
+     * them with: at two bytes a pixel it is half the size.
+     */
+    fun frame(under: Bitmap, over: Bitmap, amount: Float, widthPx: Int, heightPx: Int, bandPx: Int): Bitmap {
+        val composed = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(composed)
+        canvas.drawBitmap(under, 0f, 0f, null)
+        if (amount > 0f) canvas.drawBitmap(over, 0f, 0f, Paint().apply { alpha = (amount * 255).roundToInt() })
+        canvas.blurBottom(composed, (bandPx * BLUR_REGION_SCALE).coerceIn(1, heightPx), bandPx)
+        canvas.scrimBottom(bandPx)
+        val out = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.RGB_565)
+        Canvas(out).drawBitmap(composed, 0f, 0f, Paint().apply { isDither = true })
+        composed.recycle()
+        return out
+    }
+
     /**
      * The composite for these arguments if it has already been drawn, without
      * drawing it if it hasn't.
@@ -244,6 +269,11 @@ internal object MediaWidgetArt {
 
     private fun pillKey(key: String, widthPx: Int, heightPx: Int) = "pill|$key|$widthPx|$heightPx"
 
+    /** Lets the next [render] ask for this cover again without waiting out the cool-off. */
+    fun forgive(key: String) {
+        failures.remove(key)
+    }
+
     /** Drops every remembered composite — the last widget has just been removed. */
     fun clear() {
         composites.evictAll()
@@ -310,7 +340,14 @@ internal object MediaWidgetArt {
             }
             .allowHardware(false) // the blur below reads pixels
             .build()
-        val result = runCatching { SingletonImageLoader.get(context).execute(request) }.getOrNull()
+        val result = try {
+            SingletonImageLoader.get(context).execute(request)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (result is ErrorResult) FieldLog.add("widget", "no cover at $px: ${result.throwable}")
         return (result as? SuccessResult)?.image?.toBitmap()
     }
 
@@ -356,7 +393,10 @@ internal object MediaWidgetArt {
                 (top + sampleH).toInt(),
             ),
             Rect(0, 0, width, height),
-            Paint().apply { isFilterBitmap = true },
+            Paint().apply {
+                isFilterBitmap = true
+                isDither = true
+            },
         )
     }
 

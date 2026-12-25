@@ -4,6 +4,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.FieldLog
 import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -219,6 +220,7 @@ object CanvasRepository {
         val found = withContext(Dispatchers.IO) { lookUp() }
         if (AppSettings.disableSpotifyCanvas.value && found?.source == CanvasSource.SPOTIFY) return@withLock null
         synchronized(cache) { cache[key] = Entry(found, withAlbum) }
+        FieldLog.add("moving cover", "${key.substringBefore("|spotifyFirst")}: ${found?.let { "from ${it.source}" } ?: "none found"}")
         found
     }
 

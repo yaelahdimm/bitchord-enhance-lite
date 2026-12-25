@@ -72,6 +72,9 @@ if (addonAuthServer.isEmpty()) {
 // See the root build.gradle.kts: one version for the phone and its watch app.
 val betaSuffix = rootProject.extra["bitchordBetaSuffix"] as String
 
+/** Raise it with every lite build that goes out; back to 1 on a new BitChord release. */
+val LITE_BUILD = 1
+
 android {
     namespace = "com.music.bitchord"
     // InnerTubeX's AAR requires compiling against 37; targetSdk (runtime behaviour) stays 36.
@@ -151,6 +154,15 @@ android {
             dimension = "env"
             // Matches defaultConfig — this is the package already shipped/installed.
         }
+        // BitChord Enhance: for entry-level phones. No Karaoke, and everything that costs graphics
+        // or processor time done for less. A package of its own,
+        // so it installs beside the original and is never updated by it.
+        create("lite") {
+            dimension = "env"
+            applicationId = "com.yaelahdim.bitchord.lite"
+            versionCode = (rootProject.extra["bitchordVersionCode"] as Int) * 100 + LITE_BUILD
+            versionNameSuffix = "-e$LITE_BUILD"
+        }
     }
 
     signingConfigs {
@@ -197,7 +209,8 @@ android {
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
+                "proguard-rules.pro",
+                "proguard-strip-logs.pro",
             )
             // Null without a keystore to sign with: the build then produces
             // app-release-unsigned.apk instead of failing outright.
@@ -214,6 +227,8 @@ android {
         create("benchmark") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
+            // Everything release has but the rule that strips logs.
+            proguardFiles.removeIf { it.name == "proguard-strip-logs.pro" }
             applicationIdSuffix = ".benchmark"
             matchingFallbacks += listOf("release")
         }

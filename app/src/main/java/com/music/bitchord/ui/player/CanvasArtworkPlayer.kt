@@ -12,6 +12,9 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.SurfaceTexture
+import android.media.MediaCodecInfo
+import android.media.MediaCodecInfo.CodecProfileLevel
+import android.media.MediaCodecList
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -59,11 +62,16 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DecoderCounters
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.rememberIsForeground
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.music.bitchord.data.FieldLog
+import com.music.bitchord.data.NativeMemory
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasCache
@@ -90,6 +98,12 @@ private const val REPAINT_TIMEOUT_MS = 700L
 
 /** How long after a clip leaves the screen its player is released — see its onDispose. */
 private const val DEFERRED_RELEASE_MS = 1_000L
+
+/** How long the app is away before a clip's decoder is let go: a glance elsewhere keeps it. */
+private const val BACKGROUND_KEEP_MS = 10_000L
+
+/** Clip decoders open right now, for the log: each holds its own picture buffers. Main only. */
+private var openDecoders = 0
 
 private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -399,6 +413,38 @@ internal fun AndroidCanvasArtworkPlayer(
         // as part of the movement rather than as the clip.
         if (play && afterTransition && currentResumeDelayMs > 0L) delay(currentResumeDelayMs)
         player.playWhenReady = play
+    }
+
+    // Paused is not free: the decoder keeps its picture buffers, some 200 MB for a full-size
+    // clip, for as long as music plays with the app away. After a moment away they are handed
+    // back, and the clip picks up at the same position on return, when its surface is a new
+    // one and the still is up until the first frame anyway. On the lifecycle rather than an
+    // effect keyed on [foreground]: nothing recomposes while the app is off screen.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(player, lifecycle) {
+        var asleep = false
+        val sleep = Runnable {
+            if (owned?.closed != true && player.playbackState != Player.STATE_IDLE) {
+                asleep = true
+                player.stop()
+            }
+        }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> mainHandler.postDelayed(sleep, BACKGROUND_KEEP_MS)
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    mainHandler.removeCallbacks(sleep)
+                    if (asleep && owned?.closed != true) player.prepare()
+                    asleep = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            mainHandler.removeCallbacks(sleep)
+        }
     }
 
     // The frame on screen, kept for the caller to stand in for the clip while
@@ -1172,19 +1218,60 @@ internal fun mimeTypeOf(url: String): String? {
     }
 }
 
+/**
+ * How much of a clip is held ready in memory. ExoPlayer's own 50 seconds is several rounds of
+ * most clips, tens of megabytes of what [CanvasCache] already has on disk.
+ */
+private const val CLIP_BUFFER_MIN_MS = 15_000
+private const val CLIP_BUFFER_MAX_MS = 20_000
+
 /** Shared by the displayed clip and the AutoMix standby; silent and no audio focus. */
-internal fun newCanvasDecoder(context: Context): ExoPlayer {
+internal fun newCanvasDecoder(context: Context, log: Boolean = true): ExoPlayer {
     val player = ExoPlayer.Builder(context)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(CanvasCache.dataSourceFactory(OkHttpDataSource.Factory(Http.client))),
         )
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    CLIP_BUFFER_MIN_MS,
+                    CLIP_BUFFER_MAX_MS,
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                )
+                .build(),
+        )
         .build()
+    if (log && FieldLog.on) player.addAnalyticsListener(object : AnalyticsListener {
+        override fun onVideoEnabled(eventTime: AnalyticsListener.EventTime, decoderCounters: DecoderCounters) {
+            FieldLog.add("moving cover", "decoder taken, ${++openDecoders} in use")
+        }
+
+        override fun onVideoDisabled(eventTime: AnalyticsListener.EventTime, decoderCounters: DecoderCounters) {
+            FieldLog.add("moving cover", "decoder let go, ${--openDecoders} in use")
+        }
+    })
+    if (log && FieldLog.on) player.addListener(object : Player.Listener {
+        override fun onRenderedFirstFrame() {
+            val clip = player.videoFormat
+            FieldLog.add("moving cover", "on screen, ${clip?.width}x${clip?.height} ${clip?.sampleMimeType} ${clip?.codecs}, ${clip?.frameRate} fps")
+            NativeMemory.noteSoon("moving cover playing")
+        }
+
+        override fun onPlayerError(error: PlaybackException) =
+            FieldLog.add("moving cover", "won't play: ${error.errorCodeName}, ${error.cause}")
+    })
     try {
         player.volume = 0f
         player.repeatMode = Player.REPEAT_MODE_ONE
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
-            .apply { CanvasPlaybackLimits.maxFrameRate?.let(::setMaxVideoFrameRate) }
+            .apply {
+                CanvasPlaybackLimits.maxFrameRate?.let(::setMaxVideoFrameRate)
+                if (!CanvasPlaybackLimits.decodesLargest) {
+                    setMaxVideoSize(CanvasPlaybackLimits.SOFTWARE_WIDTH, CanvasPlaybackLimits.SOFTWARE_HEIGHT)
+                }
+            }
             .build()
         return player
     } catch (e: Exception) {
@@ -1259,4 +1346,33 @@ private fun AndroidCanvasVideoContents(spec: CanvasVideoSpec, modifier: Modifier
 object CanvasPlaybackLimits {
     @Volatile
     var maxFrameRate: Int? = null
+
+    /**
+     * Whether the chip itself can play the largest clips, 1662x2216 in 10-bit HEVC. Entry-level
+     * ones may not, and would work every core on them only to drop frames; those phones get the
+     * clip's next size down, and every other phone keeps the full one.
+     */
+    val decodesLargest: Boolean by lazy {
+        runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
+                if (codec.isEncoder || !codec.inHardware()) return@any false
+                val type = codec.supportedTypes.firstOrNull { it.equals(MimeTypes.VIDEO_H265, true) }
+                    ?: return@any false
+                val can = codec.getCapabilitiesForType(type)
+                can.profileLevels.any { it.profile == CodecProfileLevel.HEVCProfileMain10 } &&
+                    can.videoCapabilities?.areSizeAndRateSupported(LARGEST_WIDTH, LARGEST_HEIGHT, 30.0) == true
+            }
+        }.getOrDefault(true).also {
+            FieldLog.add("moving cover", if (it) "largest size plays on the chip" else "largest size left out, not in the chip's decoder")
+        }
+    }
+
+    private fun MediaCodecInfo.inHardware(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isHardwareAccelerated
+        else !name.startsWith("OMX.google.") && !name.startsWith("c2.android.")
+
+    private const val LARGEST_WIDTH = 1662
+    private const val LARGEST_HEIGHT = 2216
+    internal const val SOFTWARE_WIDTH = 1440
+    internal const val SOFTWARE_HEIGHT = 1920
 }

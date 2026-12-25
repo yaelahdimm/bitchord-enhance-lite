@@ -1718,4 +1718,14 @@
     <string name="connect_footer">Funziona sulla stessa rete Wi-Fi o Ethernet, sull’hotspot di questo telefono e tramite tethering USB. Un PC associato si riconnette da solo, anche dopo un riavvio o un cambio di indirizzo IP.</string>
     <string name="connect_download_pc">Scarica BitChord per PC</string>
     <string name="connect_download_pc_subtitle">L’app desktop, gratis su GitHub</string>
+    <string name="app_updates">Aggiornamenti app</string>
+    <string name="update_installed">Le nuove versioni vengono cercate anche a ogni apertura dell’app.</string>
+    <string name="update_check_now">Controlla ora</string>
+    <string name="update_checking">Controllo in corso…</string>
+    <string name="update_current">Hai la versione più recente</string>
+    <string name="update_check_offline">Impossibile raggiungere GitHub. Controlla la connessione e riprova</string>
+    <string name="update_check_error">Controllo non riuscito (errore %1$d). Riprova più tardi</string>
+    <string name="update_now">Aggiorna</string>
+    <string name="bitchord_log">Registro di BitChord</string>
+    <string name="bitchord_log_subtitle">Durata di Automix, memoria usata e perché l’app si è chiusa l’ultima volta</string>
 </resources>

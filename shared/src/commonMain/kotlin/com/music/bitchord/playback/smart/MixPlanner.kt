@@ -85,11 +85,42 @@ data class MixPlan(
     val bassSwapAt: Double?,
     val outBpm: Double,
     val inBpm: Double,
+    /** Where the outgoing song's last part starts: no playhead before it changes the plan. */
+    val lastPartSec: Double,
 ) {
     /** "bass swap by groove: one tempo, keys and vocals clear", for the log and the stats line. */
     val describe: String
         get() = "${style.name} by ${decision.strategy}: ${decision.why}" +
             (decision.substitute?.let { " ($it)" } ?: "")
+}
+
+/**
+ * The last plan made, given again for as long as planning afresh would only repeat it.
+ *
+ * The player asks for the plan several times a second for a whole song, and it can only
+ * change with the pair, their analyses, or a playhead that has reached the part of the
+ * song a blend may start in.
+ */
+class MixPlanMemo {
+    private var input: MixPlanInput? = null
+    private var plan: MixPlan? = null
+
+    fun plan(next: MixPlanInput): MixPlan {
+        val last = input
+        val known = plan
+        if (last != null && known != null && last.asksTheSameAs(next, known.lastPartSec)) return known
+        return MixPlanner.plan(next).also {
+            input = next
+            plan = it
+        }
+    }
+
+    /** By identity for the analyses: each is replaced whole, and comparing their curves would cost what this saves. */
+    private fun MixPlanInput.asksTheSameAs(other: MixPlanInput, lastPartSec: Double): Boolean =
+        out === other.out && into === other.into && outId == other.outId && inId == other.inId &&
+            outDurationSec == other.outDurationSec && inDurationSec == other.inDurationSec &&
+            maxBars == other.maxBars && seamReason == other.seamReason &&
+            max(earliestOutSec, lastPartSec) == max(other.earliestOutSec, lastPartSec)
 }
 
 object MixPlanner {
@@ -318,6 +349,8 @@ object MixPlanner {
         val inStart = if (into.isUsable) max(0.0, soundStart(into) ?: into.audibleStartTime ?: 0.0) else 0.0
         // The last quarter, but never past the sound itself on a song with a long silent tail.
         val lastPart = min(LAST_PART_SHARE * outDur, max(0.0, audibleEnd - END_GUARD_SEC))
+        // The only thing the playhead decides, so until it reaches the last part every plan
+        // for a pair is the same one: [MixPlan.lastPartSec] is what [MixPlanMemo] goes by.
         val earliest = max(max(0.0, input.earliestOutSec), lastPart)
         val fadeCap = min(FADE_CAP_SEC, FADE_CAP_SHARE * outDur)
         val runwaySec = max(0.0, audibleEnd - END_GUARD_SEC - earliest)
@@ -376,7 +409,7 @@ object MixPlanner {
                 mixOutSec = max(earliest, audibleEnd - dur),
                 mixInSec = clampMixIn(inStart, into, dur, inDur),
                 inStartDelaySec = 0.0, durationSec = dur, rate = 1.0,
-                bars = null, beatSec = null, bassSwapAt = null, outBpm = outBpm, inBpm = inBpm,
+                bars = null, beatSec = null, bassSwapAt = null, outBpm = outBpm, inBpm = inBpm, lastPartSec = lastPart,
             )
         }
 
@@ -459,7 +492,7 @@ object MixPlanner {
                     durationSec = durationSec,
                     rate = if (style.beatMatched) rate else 1.0,
                     bars = bars, beatSec = outGrid.beatSec, bassSwapAt = style.bassSwapAt,
-                    outBpm = outBpm, inBpm = inBpm,
+                    outBpm = outBpm, inBpm = inBpm, lastPartSec = lastPart,
                 )
             }
             // no bar fits: a short crossfade instead
@@ -478,7 +511,7 @@ object MixPlanner {
             mixInSec = clampMixIn(inStart, into, durationSec, inDur),
             inStartDelaySec = style.inStartsAt * durationSec,
             durationSec = durationSec, rate = 1.0,
-            bars = null, beatSec = null, bassSwapAt = style.bassSwapAt, outBpm = outBpm, inBpm = inBpm,
+            bars = null, beatSec = null, bassSwapAt = style.bassSwapAt, outBpm = outBpm, inBpm = inBpm, lastPartSec = lastPart,
         )
     }
 

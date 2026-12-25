@@ -1685,4 +1685,14 @@
     <string name="connect_footer">Hoạt động trên cùng mạng Wi-Fi hoặc Ethernet, qua điểm phát sóng của điện thoại này và chia sẻ kết nối qua USB. Máy tính đã ghép đôi sẽ tự kết nối lại, kể cả sau khi khởi động lại hoặc đổi địa chỉ IP.</string>
     <string name="connect_download_pc">Tải BitChord cho máy tính</string>
     <string name="connect_download_pc_subtitle">Ứng dụng máy tính, miễn phí trên GitHub</string>
+    <string name="app_updates">Cập nhật ứng dụng</string>
+    <string name="update_installed">Phiên bản mới cũng được kiểm tra mỗi khi mở ứng dụng.</string>
+    <string name="update_check_now">Kiểm tra ngay</string>
+    <string name="update_checking">Đang kiểm tra…</string>
+    <string name="update_current">Bạn đang dùng phiên bản mới nhất</string>
+    <string name="update_check_offline">Không thể kết nối GitHub. Hãy kiểm tra kết nối rồi thử lại</string>
+    <string name="update_check_error">Kiểm tra thất bại (lỗi %1$d). Hãy thử lại sau</string>
+    <string name="update_now">Cập nhật</string>
+    <string name="bitchord_log">Nhật ký BitChord</string>
+    <string name="bitchord_log_subtitle">Thời gian Automix chạy, mức dùng bộ nhớ và lý do ứng dụng dừng lần trước</string>
 </resources>

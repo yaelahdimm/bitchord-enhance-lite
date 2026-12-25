@@ -9,6 +9,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.music.bitchord.data.FieldLog
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.MixBlend
@@ -20,7 +21,9 @@ import com.music.bitchord.data.settings.TrackAnalysisState
 import com.music.bitchord.data.settings.TransitionWindow
 import com.music.bitchord.data.model.QueueEntryIdentity
 import com.music.bitchord.playback.smart.MixLane
+import com.music.bitchord.playback.smart.MixPlan
 import com.music.bitchord.playback.smart.MixPlanInput
+import com.music.bitchord.playback.smart.MixPlanMemo
 import com.music.bitchord.playback.smart.MixPlanner
 import com.music.bitchord.playback.smart.MixStyle
 import com.music.bitchord.playback.smart.MixStyleId
@@ -34,10 +37,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -149,6 +154,8 @@ class CrossfadeController(
      * them, and this class is the only place that already knows it.
      */
     private val requestAnalysis: (MediaItem, Long) -> Unit = { _, _ -> },
+    /** The only tracks still worth measuring, by media id; anything else in the queue for it is dropped. */
+    private val onAnalysisWanted: (Set<String>) -> Unit = {},
     /**
      * The low-pass and high-pass riding each side of a transition. This is what
      * makes a plan's
@@ -697,7 +704,12 @@ class CrossfadeController(
             }
         }
 
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            wake.trySend(Unit)
+        }
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            wake.trySend(Unit)
             // Something replaced the queue out from under the fade — a new
             // album, a new search result — or the user seeked, so the tail
             // still playing is a leftover of a session that no longer exists.
@@ -789,20 +801,32 @@ class CrossfadeController(
         listenTo(active())
         tickerJob?.cancel()
         tickerJob = scope.launch {
+            launch { AppSettings.mixViewOpen.collect { wake.trySend(Unit) } }
             while (isActive) {
                 tick()
-                delay(
+                val step =
                     when (phase) {
-                        Phase.IDLE -> IDLE_STEP_MS
+                        Phase.IDLE -> if (resting()) PAUSED_MARKER_STEP_MS else IDLE_STEP_MS
                         Phase.ARMING -> ARM_STEP_MS
                         Phase.FADING -> FADE_STEP_MS
                         Phase.SLEEP_FADE -> FADE_STEP_MS
                         Phase.BAILING -> BAIL_STEP_MS
-                    },
-                )
+                    }
+                withTimeoutOrNull(step) { wake.receive() }
             }
         }
     }
+
+    /** Cuts the ticker's wait short; see [resting]. */
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+
+    /**
+     * Whether nothing is moving: no blend, nothing playing, nobody looking at
+     * the mix. Only the seek bar's marker is kept up to date then, once a
+     * second, and [wake] ends the wait the moment playback or the track changes.
+     */
+    private fun resting(): Boolean =
+        easing == null && !active().isPlaying && !AppSettings.mixViewOpen.value
 
     fun release() {
         clearAutoMixVisual()
@@ -905,11 +929,11 @@ class CrossfadeController(
 
     /**
      * Nothing is blended while this holds: in a party every member would start the next
-     * track at a moment of their own, and under Karaoke the cut runs on one deck only. Each
+     * track at a moment of their own. Each
      * side ends as a straight cut; the user's mix settings are left as they are.
      */
     private fun mixingHeld(): Boolean =
-        ListenTogether.state.value.inParty || AppSettings.karaokeEnabled.value
+        ListenTogether.state.value.inParty
 
     /**
      * Puts the Automix window on the seek bar for a track that is not playing.
@@ -1121,24 +1145,36 @@ class CrossfadeController(
             earliestOutSec = currentSec + PLAN_LEAD_SEC,
             maxBars = AUTOMIX_MAX_BARS,
         )
-        val natural = MixPlanner.plan(input)
+        val natural = naturalMix.plan(input)
         val seam = seamReason(currentItem, nextItem, duration / 1000.0, natural.mixOutSec)
-        val mix = if (seam != null) MixPlanner.plan(input.copy(seamReason = seam)) else natural
-        val plan = MixPlanner.toTransitionPlan(mix)
+        val mix = if (seam != null) seamMix.plan(input.copy(seamReason = seam)) else natural
+        val known = lastSmartPlan?.takeIf { mix === lastMix }
+        val plan = known ?: MixPlanner.toTransitionPlan(mix)
+        lastMix = mix
         // One line per distinct verdict rather than one per 250ms tick, so the
         // log says what the planner decided for this pair without burying it.
-        val verdict = "${plan.mixStyle}|${plan.transitionStyle}|fade=${plan.fadeMs}" +
-            "|out=${"%.2f".format(Locale.ROOT, plan.transitionStart)}" +
-            "|cue=${plan.incomingCueTime}|rate=${plan.incomingPlaybackRate}" +
-            "|bars=${plan.transitionBeats / 4}|policy=${plan.policyReasons.joinToString(",")}"
-        if (verdict != lastPlanVerdict) {
-            lastPlanVerdict = verdict
-            Log.d(
-                TAG,
-                "plan ${currentItem.mediaId}->${nextItem.mediaId}: $verdict " +
-                    "bpm=${currentAnalysis.bpm}/${nextAnalysis.bpm} " +
-                    "conf=${currentAnalysis.beatConfidence}/${nextAnalysis.beatConfidence}",
-            )
+        if (known == null) {
+            val verdict = "${plan.mixStyle}|${plan.transitionStyle}|fade=${plan.fadeMs}" +
+                "|out=${"%.2f".format(Locale.ROOT, plan.transitionStart)}" +
+                "|cue=${plan.incomingCueTime}|rate=${plan.incomingPlaybackRate}" +
+                "|bars=${plan.transitionBeats / 4}|policy=${plan.policyReasons.joinToString(",")}"
+            if (verdict != lastPlanVerdict) {
+                lastPlanVerdict = verdict
+                if (currentAnalysis.isUsable && nextAnalysis.isUsable) {
+                    FieldLog.add(
+                        "automix",
+                        "${plan.transitionStyle} ${"%.1f".format(Locale.ROOT, plan.fadeSeconds)} s at rate ${plan.incomingPlaybackRate}, " +
+                            "bpm ${currentAnalysis.bpm.roundToInt()} to ${nextAnalysis.bpm.roundToInt()}, " +
+                            "${plan.mixStyleName}: ${plan.reason} ${plan.policyReasons.joinToString(",")}",
+                    )
+                }
+                Log.d(
+                    TAG,
+                    "plan ${currentItem.mediaId}->${nextItem.mediaId}: $verdict " +
+                        "bpm=${currentAnalysis.bpm}/${nextAnalysis.bpm} " +
+                        "conf=${currentAnalysis.beatConfidence}/${nextAnalysis.beatConfidence}",
+                )
+            }
         }
 
         lastSmartPlan = plan
@@ -1279,7 +1315,10 @@ class CrossfadeController(
     }
 
     /**
-     * Queues the playing track and the one queued after it for analysis.
+     * Queues the playing track and the one queued after it for analysis, then, once those are
+     * measured, the [ANALYSIS_LOOKAHEAD] after them one at a time. A pair can only be mixed when
+     * both sides were measured before the blend is due, and a listener who skips on or jumps to
+     * the end of a song leaves less time than one song's download and measurement take.
      *
      * Cheap no-ops once a track is analysed or already in flight; called every
      * tick so a track that finishes caching mid-song is picked up without a
@@ -1296,8 +1335,27 @@ class CrossfadeController(
         if (nextIndex == C.INDEX_UNSET) return
         val nextItem = player.getMediaItemAt(nextIndex)
         if (currentItem.isVideoOrigin || nextItem.isVideoOrigin) return
+        val ahead = (nextIndex + 1..minOf(nextIndex + ANALYSIS_LOOKAHEAD, player.mediaItemCount - 1))
+            .map { it to player.getMediaItemAt(it) }
+            .filterNot { (_, item) -> item.isVideoOrigin }
+        onAnalysisWanted(buildSet {
+            add(currentItem.mediaId)
+            add(nextItem.mediaId)
+            ahead.forEach { (_, item) -> add(item.mediaId) }
+        })
         requestAnalysis(currentItem, duration)
         requestAnalysis(nextItem, nextItemDurationMs(nextIndex, nextItem))
+        if (!settled(currentItem) || !settled(nextItem)) return
+        for ((index, item) in ahead) {
+            requestAnalysis(item, nextItemDurationMs(index, item))
+            if (!settled(item)) return
+        }
+    }
+
+    /** Whether [item] is measured, or was given up on: nothing left to wait for either way. */
+    private fun settled(item: MediaItem): Boolean = when (stateOf(item, analysisFor(item))) {
+        TrackAnalysisState.ANALYSED, TrackAnalysisState.FAILED -> true
+        else -> false
     }
 
     /**
@@ -2458,6 +2516,13 @@ class CrossfadeController(
     // ---- Stats for nerds ----------------------------------------------------
 
     private var lastSmartPlan: TransitionPlan? = null
+
+    /** The mix [lastSmartPlan] was made from. */
+    private var lastMix: MixPlan? = null
+
+    // One each, so a seam's two plans don't push each other out on every tick.
+    private val naturalMix = MixPlanMemo()
+    private val seamMix = MixPlanMemo()
     private var lastSmartPlanStartMs = 0L
 
     /**
@@ -2562,6 +2627,7 @@ class CrossfadeController(
         clearAutoMixVisual()
         val wasTransitioning = phase != Phase.IDLE
         if (phase != Phase.IDLE) {
+            FieldLog.add("automix", "mix finished")
             Log.d(TAG, "finish from $phase")
             // Stamped under this guard rather than beside the assignment at the
             // bottom, because this function is idempotent and gets called with
@@ -3271,6 +3337,9 @@ class CrossfadeController(
         const val TEMPO_TOLERANCE = 0.005f
 
         const val IDLE_STEP_MS = 250L
+
+        /** Tracks past the next one to measure early: enough for a couple of quick skips. */
+        const val ANALYSIS_LOOKAHEAD = 2
 
         /**
          * Arming only waits on a buffer now — nothing is being converged — so

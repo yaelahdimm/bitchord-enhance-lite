@@ -1264,6 +1264,10 @@ fun NowPlayingScreen(
     var lyricsOpen by remember {
         mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS)
     }
+    LaunchedEffect(queueOpen, lyricsOpen) {
+        PlayerPlatform.host.onPlayerShows(if (lyricsOpen) "player, lyrics" else if (queueOpen) "player, queue" else "player")
+    }
+    DisposableEffect(Unit) { onDispose { PlayerPlatform.host.onPlayerShows("player closed") } }
     val queueSlide = remember { mutableFloatStateOf(0f) }
     // Expensive, song-scoped preparation is deliberately staggered. The small
     // backdrop decode runs after the track hand-off has settled; lyrics and
@@ -4627,6 +4631,7 @@ fun NowPlayingScreen(
                                         // two places on screen at once, and composing them
                                         // there was what made the collapse stutter.
                                         .graphicsLayer { alpha = if (lyricsPanelVisible) panelFade.value else 0f }
+                                        .drawnWhile(lyricsPanelVisible)
                                         // Above the mesh, so the share bar frosts the words
                                         // under it and not just the backdrop.
                                         .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = 1f) else Modifier),
@@ -4763,7 +4768,8 @@ fun NowPlayingScreen(
                                         } else {
                                             0f
                                         }
-                                    },
+                                    }
+                                    .drawnWhile(queuePanelVisible),
                             ) {
                                 InlineQueue(
                                     queue = queue,
@@ -5056,3 +5062,11 @@ private suspend fun AwaitPointerEventScope.dragQueueIn(
     onHold(false)
     onSettle(open)
 }
+
+/**
+ * Leaves this out of the drawing until it is [shown], composed and measured all the same. Invisible
+ * is not enough for a panel kept ready: whatever inside it draws into a layer of its own, which is
+ * the list itself for its faded edges and every blurred lyric, holds that layer's picture in
+ * graphics memory for as long as it is drawn at all, off the screen or not.
+ */
+private fun Modifier.drawnWhile(shown: Boolean): Modifier = drawWithContent { if (shown) drawContent() }

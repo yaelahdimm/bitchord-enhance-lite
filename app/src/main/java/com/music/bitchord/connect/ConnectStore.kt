@@ -44,6 +44,11 @@ internal class ConnectStore private constructor(
         get() = plain.getString(KEY_NAME, null)?.takeIf { it.isNotBlank() }
         set(value) = plain.edit().putString(KEY_NAME, value?.trim()?.take(60)?.takeIf { it.isNotEmpty() }).apply()
 
+    /** The desktops the listener disconnected by hand: in reach, but left alone until picked again. */
+    var detached: Set<String>
+        get() = plain.getStringSet(KEY_DETACHED, null)?.toSet().orEmpty()
+        set(value) = plain.edit().putStringSet(KEY_DETACHED, value).apply()
+
     fun paired(): List<PairedDevice> =
         secure.getString(KEY_PAIRED, null)
             ?.let { runCatching { ConnectProtocol.json.decodeFromString(ListSerializer(PairedDevice.serializer()), it) }.getOrNull() }
@@ -72,6 +77,7 @@ internal class ConnectStore private constructor(
         private const val KEY_ENABLED = "enabled"
         private const val KEY_NAME = "name"
         private const val KEY_PAIRED = "paired"
+        private const val KEY_DETACHED = "detached"
 
         /** Null when the encrypted store can't be opened: Connect stays off. */
         fun open(context: Context): ConnectStore? {

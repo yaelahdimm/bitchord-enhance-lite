@@ -119,6 +119,11 @@ object AppUpdateChecker {
     )
 
     suspend fun check() = withContext(Dispatchers.IO) {
+        // A published release is another package under another key: beside the lite build, never over it.
+        if (LiteUpdates.on) {
+            _available.value = LiteUpdates.fetch() ?: _available.value
+            return@withContext
+        }
         runCatching {
             val prefix = BuildConfig.UPDATE_APK_PREFIX
             val abis = Build.SUPPORTED_ABIS.toList()
@@ -505,6 +510,14 @@ object AppUpdateChecker {
             _download.value = DownloadState.Failed("Downloaded APK is not ${context.packageName}")
             return
         }
+        if (BuildConfig.FLAVOR == "lite" && Build.VERSION.SDK_INT >= 31) {
+            SelfInstall.start(context.applicationContext, file) { openInstaller(context, file) }
+        } else {
+            openInstaller(context, file)
+        }
+    }
+
+    private fun openInstaller(context: Context, file: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         context.startActivity(
             Intent(Intent.ACTION_INSTALL_PACKAGE)

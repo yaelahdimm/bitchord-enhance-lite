@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The log behind Settings > Miscellaneous, for a phone no cable reaches. A process of its own, so it opens even when the app does not. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
+    <application>
+        <provider
+            android:name="com.music.bitchord.crash.CrashCatcher"
+            android:authorities="${applicationId}.crashcatcher"
+            android:exported="false"
+            android:initOrder="1000" />
+        <activity
+            android:name="com.music.bitchord.crash.CrashActivity"
+            android:exported="false"
+            android:label="BitChord Log"
+            android:process=":crash"
+            android:taskAffinity="${applicationId}.crash"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+    </application>
+</manifest>

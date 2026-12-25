@@ -21,6 +21,13 @@ import com.music.bitchord.data.sources.SourceResolver
  */
 object AndroidStreamHooks {
 
+    @Volatile private var poTokens: PoTokenGenerator? = null
+
+    /** Lets the hidden WebView go, with its memory. The next song that needs a token opens another. */
+    suspend fun closeTokenWebView() {
+        poTokens?.close()
+    }
+
     /** Before anything logs or resolves. */
     fun installEarly() {
         MonotonicClock.nowMs = SystemClock::elapsedRealtime
@@ -68,6 +75,7 @@ object AndroidStreamHooks {
             createMinter = { PoTokenWebView.getNewPoTokenGenerator(app) },
             available = { webViewSupported },
         )
+        this.poTokens = poTokens
         InnerTubeXResolver.init(
             filesDir = app.filesDir,
             store = object : InnerTubeXResolver.ConfigStore {

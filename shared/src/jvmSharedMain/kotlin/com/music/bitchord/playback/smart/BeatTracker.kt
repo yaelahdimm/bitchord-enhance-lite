@@ -114,6 +114,9 @@ class BeatTracker(
             // allocating per run is the right trade.
             setCPUArenaAllocator(false)
             setMemoryPatternOptimization(false)
+            // Threads waiting for the slowest one sleep instead of spinning: at four threads
+            // about a fifth less processor time for a tenth more waiting (desktop, 30 s window).
+            addConfigEntry("session.intra_op.allow_spinning", "0")
         }
         return OrtEnvironment.getEnvironment().createSession(path, options)
     }

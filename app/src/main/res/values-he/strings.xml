@@ -1784,4 +1784,14 @@
     <string name="connect_footer">פועל באותה רשת Wi-Fi או Ethernet, בנקודה החמה של הטלפון ובשיתוף אינטרנט דרך USB. מחשב משויך מתחבר מחדש בעצמו, גם אחרי הפעלה מחדש או שינוי כתובת IP.</string>
     <string name="connect_download_pc">הורדת BitChord למחשב</string>
     <string name="connect_download_pc_subtitle">אפליקציית המחשב, בחינם ב-GitHub</string>
+    <string name="app_updates">עדכוני אפליקציה</string>
+    <string name="update_installed">גרסאות חדשות נבדקות גם בכל פתיחה של האפליקציה.</string>
+    <string name="update_check_now">בדיקה עכשיו</string>
+    <string name="update_checking">בבדיקה…</string>
+    <string name="update_current">יש לך את הגרסה החדשה ביותר</string>
+    <string name="update_check_offline">לא ניתן להתחבר ל-GitHub. יש לבדוק את החיבור ולנסות שוב</string>
+    <string name="update_check_error">הבדיקה נכשלה (שגיאה %1$d). יש לנסות שוב מאוחר יותר</string>
+    <string name="update_now">עדכון</string>
+    <string name="bitchord_log">יומן BitChord</string>
+    <string name="bitchord_log_subtitle">משך הפעולה של Automix, השימוש בזיכרון והסיבה לעצירה האחרונה של האפליקציה</string>
 </resources>

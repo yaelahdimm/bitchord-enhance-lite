@@ -116,7 +116,9 @@ internal fun AudioOutputSheet(
                 OutputRow(
                     device = device,
                     accountName = accountName,
+                    linkedPc = pcs.firstOrNull { it.linked }?.name,
                     onSelect = { PlayerPlatform.host.selectAudioOutput(device.id) },
+                    onDisconnect = { PlayerPlatform.host.disconnectConnectOutputs() },
                 )
             }
             // One more place to send the music, listed with the others. The
@@ -303,11 +305,13 @@ private fun ConnectRow(pc: ConnectOutputUi, onClick: () -> Unit) = RemoteRow(
     icon = if (pc.form == "desktop") Icons.Rounded.Computer else Icons.Rounded.Laptop,
     title = pc.name,
     subtitle = when {
-        pc.active -> stringResource(Res.string.audio_output_playing)
+        pc.active -> stringResource(Res.string.connect_output_tap_to_disconnect)
+        !pc.linked -> stringResource(Res.string.connect_output_disconnected)
         pc.playing != null -> stringResource(Res.string.connect_output_playing_there, pc.playing)
-        else -> stringResource(Res.string.connect_output_subtitle)
+        else -> stringResource(Res.string.connect_output_connected)
     },
     active = pc.active,
+    tappableWhenActive = true,
     onClick = onClick,
 )
 
@@ -318,6 +322,8 @@ private fun RemoteRow(
     title: String,
     subtitle: String,
     active: Boolean,
+    /** Whether a tap does something while it is the one playing. */
+    tappableWhenActive: Boolean = false,
     onClick: () -> Unit,
 ) {
     val haptics = rememberHaptics()
@@ -329,7 +335,7 @@ private fun RemoteRow(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                enabled = !active,
+                enabled = !active || tappableWhenActive,
             ) {
                 haptics.play(Haptic.Select)
                 onClick()
@@ -384,13 +390,16 @@ private fun RemoteRow(
 
 /**
  * One output. The playing one is lit and says so; the rest are there to be
- * tapped.
+ * tapped. While a PC is connected ([linkedPc]) the playing one can be tapped
+ * too, to let go of the PC.
  */
 @Composable
 private fun OutputRow(
     device: AudioOutputDevice,
     accountName: String?,
+    linkedPc: String?,
     onSelect: () -> Unit,
+    onDisconnect: () -> Unit,
 ) {
     val haptics = rememberHaptics()
     val active = device.isActive
@@ -402,10 +411,10 @@ private fun OutputRow(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                enabled = !active,
+                enabled = !active || linkedPc != null,
             ) {
                 haptics.play(Haptic.Select)
-                onSelect()
+                if (active) onDisconnect() else onSelect()
             }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -438,7 +447,11 @@ private fun OutputRow(
             if (active) {
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = stringResource(Res.string.audio_output_playing),
+                    text = if (linkedPc == null) {
+                        stringResource(Res.string.audio_output_playing)
+                    } else {
+                        stringResource(Res.string.connect_output_phone_tap_to_disconnect, linkedPc)
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White.copy(alpha = 0.55f),
                 )

@@ -956,7 +956,7 @@ private fun BitChordApp(
     // rides out configuration changes on rememberSaveable so a rotation
     // doesn't bring it back — only a fresh launch does.
     var updateDialogShown by rememberSaveable { mutableStateOf(false) }
-    var showUpdateDialog by remember { mutableStateOf(false) }
+    var showUpdateDialog by com.music.bitchord.ui.components.UpdateSheet.open
     val updateAvailable by viewModel.updateAvailable.collectAsStateWithLifecycle()
 
     /**
@@ -4069,7 +4069,10 @@ private fun BitChordApp(
                         // the background, or this page on its way out: each frame of
                         // them redraws the page under the glass, for nobody.
                         val barsMotion = artworkMotion && transition.targetState == EnterExitState.Visible
-                        CompositionLocalProvider(LocalPlayingBarsMotion provides barsMotion) {
+                        CompositionLocalProvider(
+                            LocalPlayingBarsMotion provides barsMotion,
+                            com.music.bitchord.ui.screens.LocalCoveredByPlayer provides coveredByPlayer,
+                        ) {
                             if (destination is AppDestination.Tab) {
                                 pageContent()
                             } else {
@@ -6873,6 +6876,8 @@ private fun UpdateDialogHost(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    // Of its own: opened from Settings, that screen's would take the press first.
+    BackHandler(onBack = onClose)
     UpdateAvailableDialog(
         version = update.version,
         notes = update.notes,

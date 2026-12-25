@@ -135,9 +135,6 @@ class PrecisionAudioSink(
      */
     private var processedEndUs: Long = C.TIME_UNSET
 
-    /** The output stream offset the renderer last set, so a block's own track time can be told (Karaoke). */
-    private var streamOffsetUs = 0L
-
     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
         val format = audioSinkConfig.format
         activeFormat = format
@@ -342,11 +339,9 @@ class PrecisionAudioSink(
                 }
             }
 
-            val trackBlockUs = advanceTimestamp(presentationTimeUs, framesEmittedForInput)
+            advanceTimestamp(presentationTimeUs, framesEmittedForInput)
 
             // Process normalized Float32 samples through custom DSP chain
-            dspChain.karaoke.blockTrackUs =
-                if (trackBlockUs == C.TIME_UNSET) C.TIME_UNSET else trackBlockUs - streamOffsetUs
             dspChain.process(audioBlock)
 
             // Encode processed samples to target PCM output buffer (Float32 or PCM16)
@@ -408,7 +403,6 @@ class PrecisionAudioSink(
      */
     override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
         if (streaming) dspChain.onStreamBoundary()
-        streamOffsetUs = outputStreamOffsetUs
         super.setOutputStreamOffsetUs(outputStreamOffsetUs)
     }
 
@@ -427,8 +421,7 @@ class PrecisionAudioSink(
         if (processed != C.TIME_UNSET) {
             dspChain.transition.leadUs = (processed - position).coerceAtLeast(0L)
         }
-        // Karaoke holds the audio back a fixed amount; the player is told what is heard.
-        return position - dspChain.karaoke.latencyUs
+        return position
     }
 
     override fun flush() {

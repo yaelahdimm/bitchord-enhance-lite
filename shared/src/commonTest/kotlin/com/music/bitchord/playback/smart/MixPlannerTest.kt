@@ -276,4 +276,33 @@ class MixPlannerTest {
             }
         }
     }
+
+    // ---- the plan kept between ticks ---------------------------------------------------------
+
+    @Test
+    fun theKeptPlanIsAlwaysTheOneAFreshPlanWouldGive() {
+        val memo = MixPlanMemo()
+        val out = analysis()
+        val pairs = listOf(analysis(bpm = 122.0), analysis(bpm = 122.0, audibleStart = 3.0), analysis(bpm = 90.0))
+        for (into in pairs) for (seam in listOf(null, "same album")) for (step in 0..960) {
+            val input = MixPlanInput(
+                out = out, into = into, outId = "a", inId = "b", outDurationSec = 240.0, inDurationSec = 240.0,
+                earliestOutSec = step * 0.25, seamReason = seam,
+            )
+            assertEquals(MixPlanner.plan(input), memo.plan(input))
+        }
+    }
+
+    @Test
+    fun plansOnceForTheWholeOfASongBeforeItsLastPart() {
+        val memo = MixPlanMemo()
+        val out = analysis()
+        val into = analysis(bpm = 122.0)
+        fun at(sec: Double) = memo.plan(
+            MixPlanInput(out, into, "a", "b", outDurationSec = 240.0, inDurationSec = 240.0, earliestOutSec = sec),
+        )
+        val first = at(1.0)
+        assertTrue(first === at(100.0) && first === at(179.0))
+        assertTrue(first !== at(200.0))
+    }
 }

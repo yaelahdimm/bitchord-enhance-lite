@@ -13,6 +13,7 @@ import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
@@ -41,6 +42,8 @@ internal class StableSessionPlayer(
     looper: Looper = Looper.getMainLooper(),
     /** What controllers are shown of each item's metadata; the delegate keeps its own. */
     private val artwork: (MediaMetadata) -> MediaMetadata = { it },
+    /** What is added on top of [artwork] for the playing track alone, never the whole queue. */
+    private val playing: (MediaMetadata) -> MediaMetadata = { it },
     /** What controllers are shown of the delegate's playback speed; see PlaybackService. */
     private val shownParameters: (PlaybackParameters) -> PlaybackParameters = { it },
     /**
@@ -51,6 +54,12 @@ internal class StableSessionPlayer(
      * past the end.
      */
     private val reportOwnJumps: () -> Boolean = { true },
+    /**
+     * Whether music on another device's speaker is reported as playing here. For OriginOS, whose
+     * music card is thought to drop a session that plays elsewhere; the volume keys then need
+     * [SpeakerVolumeKeys].
+     */
+    private val shownAsThisPhone: () -> Boolean = { false },
 ) : SimpleBasePlayer(looper) {
 
     @Volatile private var delegate: Player = initial
@@ -59,6 +68,8 @@ internal class StableSessionPlayer(
     val current: Player get() = delegate
 
     companion object {
+        private val THIS_PHONE: DeviceInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_LOCAL).setMinVolume(0).setMaxVolume(100).build()
+
         /**
          * The service's facade while it runs, for the phone's own UI in the same process. Its
          * currentPosition is the delegate's, live; in a car controllers are shown a steadied one
@@ -149,13 +160,13 @@ internal class StableSessionPlayer(
             .setAudioAttributes(p.audioAttributes)
             .setAudioSessionId(p.audioSessionId)
             .setVolume(p.volume)
-            .setDeviceInfo(p.deviceInfo)
+            .setDeviceInfo(if (shownAsThisPhone() && p.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) THIS_PHONE else p.deviceInfo)
             .setDeviceVolume(p.deviceVolume)
             .setIsDeviceMuted(p.isDeviceMuted)
             .setPlaylist(
-                if (timeline.isEmpty) timeline else QueueOrderTimeline(timeline, artwork, p.currentMediaItemIndex),
+                if (timeline.isEmpty) timeline else QueueOrderTimeline(timeline, artwork, p.currentMediaItemIndex, p.duration),
                 p.currentTracks,
-                artwork(p.mediaMetadata),
+                playing(artwork(p.mediaMetadata)),
             )
             .setPlaylistMetadata(p.playlistMetadata)
             .setCurrentMediaItemIndex(p.currentMediaItemIndex)
@@ -371,6 +382,8 @@ internal class QueueOrderTimeline(
      * reads the playing one's, so that is the one change left, once a track.
      */
     private val current: Int = C.INDEX_UNSET,
+    /** The playing track's length as the player tells it: on another device's speaker, the timeline of the idle player here never learns it. */
+    private val currentDurationMs: Long = C.TIME_UNSET,
 ) : ForwardingTimeline(timeline) {
     private fun hidden(windowIndex: Int, placeholder: Boolean) =
         current != C.INDEX_UNSET && (placeholder || windowIndex > current)
@@ -379,7 +392,11 @@ internal class QueueOrderTimeline(
         timeline.getWindow(windowIndex, window, defaultPositionProjectionUs)
         val shown = artwork(window.mediaItem.mediaMetadata)
         if (shown !== window.mediaItem.mediaMetadata) window.mediaItem = window.mediaItem.buildUpon().setMediaMetadata(shown).build()
-        if (hidden(windowIndex, window.isPlaceholder)) {
+        if (windowIndex == current && window.durationUs == C.TIME_UNSET && currentDurationMs != C.TIME_UNSET && currentDurationMs > 0) {
+            window.durationUs = currentDurationMs * 1000
+            window.isSeekable = true
+            window.isPlaceholder = false
+        } else if (hidden(windowIndex, window.isPlaceholder)) {
             window.durationUs = C.TIME_UNSET
             window.defaultPositionUs = 0L
             window.positionInFirstPeriodUs = 0L

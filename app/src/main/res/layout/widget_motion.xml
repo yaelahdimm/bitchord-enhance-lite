@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The moving cover, laid over the still one while a song plays. See MediaWidgetMotion.
+  Starts by itself, and the launcher stops it while it can't be seen.
+  The interval is 1000 / WidgetClip.FPS.
+-->
+<ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_motion_frames"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:animateFirstView="false"
+    android:autoStart="true"
+    android:flipInterval="50" />

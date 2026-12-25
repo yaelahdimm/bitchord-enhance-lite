@@ -1543,4 +1543,14 @@
     <string name="smart_track_buffering_subtitle">ذخیره موقت کل آهنگ برای جلوگیری از قطع پخش. فضای ذخیره‌سازی و داده بیشتری مصرف می‌کند</string>
     <string name="connect_download_pc">دانلود BitChord برای رایانه</string>
     <string name="connect_download_pc_subtitle">برنامهٔ دسکتاپ، رایگان در GitHub</string>
+    <string name="app_updates">به‌روزرسانی برنامه</string>
+    <string name="update_installed">هر بار که برنامه باز می‌شود نیز نسخه‌های جدید جست‌وجو می‌شوند.</string>
+    <string name="update_check_now">اکنون بررسی کن</string>
+    <string name="update_checking">در حال بررسی…</string>
+    <string name="update_current">جدیدترین نسخه را دارید</string>
+    <string name="update_check_offline">اتصال به GitHub ممکن نشد. اتصال خود را بررسی کنید و دوباره امتحان کنید</string>
+    <string name="update_check_error">بررسی ناموفق بود (خطای %1$d). بعداً دوباره امتحان کنید</string>
+    <string name="update_now">به‌روزرسانی</string>
+    <string name="bitchord_log">گزارش BitChord</string>
+    <string name="bitchord_log_subtitle">مدت زمان Automix، مصرف حافظه و دلیل آخرین توقف برنامه</string>
 </resources>

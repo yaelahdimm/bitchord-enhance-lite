@@ -16,15 +16,8 @@
 # log several times a second. Nobody reads logcat on a user's phone: what a bug
 # report needs is Copy Log in the player, which reads TrackLog's own buffer and
 # never touched logcat to begin with (see TrackLog's class doc).
--assumenosideeffects class android.util.Log {
-    public static int v(...);
-    public static int d(...);
-    public static int i(...);
-    public static int w(...);
-    public static int e(...);
-    public static int wtf(...);
-    public static int println(...);
-}
+# The rule itself is in proguard-strip-logs.pro: the benchmark build leaves it out, so a test
+# phone can say why something failed.
 
 # ---- Script engines and extractors ------------------------------------------
 # Rhino compiles and runs YouTube's player JavaScript and binds Java classes into

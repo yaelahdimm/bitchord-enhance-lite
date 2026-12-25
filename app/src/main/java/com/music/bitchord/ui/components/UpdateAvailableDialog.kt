@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,11 @@ import com.music.bitchord.data.settings.AppSettings
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
+
+/** Whether the update sheet is up. Held here so that Settings can open it too. */
+object UpdateSheet {
+    val open = mutableStateOf(false)
+}
 
 /** UIAlertController's own metrics: fixed narrow width, 14pt corner, 44pt rows. */
 internal val ALERT_WIDTH = 270.dp
@@ -150,13 +156,13 @@ fun UpdateAvailableDialog(
                 Text(
                     text = when (state) {
                         is AppUpdateChecker.DownloadState.Downloading ->
-                            stringResource(R.string.update_downloading_body, version)
+                            stringResource(R.string.update_downloading_body, com.music.bitchord.data.LiteUpdates.shown(version))
                         is AppUpdateChecker.DownloadState.Ready ->
-                            stringResource(R.string.update_ready_body, version)
+                            stringResource(R.string.update_ready_body, com.music.bitchord.data.LiteUpdates.shown(version))
                         is AppUpdateChecker.DownloadState.Failed ->
-                            stringResource(R.string.update_failed_body, version)
+                            stringResource(R.string.update_failed_body, com.music.bitchord.data.LiteUpdates.shown(version))
                         else ->
-                            stringResource(R.string.update_available_body, version)
+                            stringResource(R.string.update_available_body, com.music.bitchord.data.LiteUpdates.shown(version))
                     },
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.bodyMedium.copy(

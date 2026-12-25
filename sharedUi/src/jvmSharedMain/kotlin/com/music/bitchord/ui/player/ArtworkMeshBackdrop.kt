@@ -17,6 +17,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -458,6 +459,13 @@ internal fun ArtworkMeshBackdrop(
     var incoming by remember { mutableStateOf<ArtworkMesh?>(null) }
     var fadingToFallback by remember { mutableStateOf(false) }
     val fade = remember { Animatable(0f) }
+    // Following a clip, one short fade runs straight into the next, so the whole backdrop used to
+    // be redrawn at the display's rate for as long as the clip played. Stepped at about the clip's
+    // own rate instead: neighbouring frames of it differ too little for the steps to be seen.
+    var stepped by remember { mutableStateOf(false) }
+    val fadeDrawn by remember {
+        derivedStateOf { if (stepped) steppedFade(fade.value, MESH_LIVE_FADE_STEPS) else fade.value }
+    }
     var appliedDirect by remember { mutableStateOf<Pair<Long, QueueEntryIdentity>?>(null) }
     val immediate = directSelection != null && (appliedDirect != directSelection || directStill)
 
@@ -480,7 +488,7 @@ internal fun ArtworkMeshBackdrop(
         val interrupted = incoming != null
         incoming?.let { pending ->
             val base = shown
-            shown = if (base != null && !fadingToFallback) blendedMesh(base, pending, fade.value) else pending
+            shown = if (base != null && !fadingToFallback) blendedMesh(base, pending, fadeDrawn) else pending
         }
         incoming = null
         fadingToFallback = false
@@ -495,13 +503,14 @@ internal fun ArtworkMeshBackdrop(
         }
         incoming = next
         fadingToFallback = next == null
+        stepped = interrupted || following
         fade.snapTo(0f)
         // Changes coming back to back are a clip being followed live: a short,
         // even fade each, so the backdrop tracks the clip rather than easing
         // in and out of every frame of it.
         fade.animateTo(
             1f,
-            if (interrupted || following) tween(MESH_LIVE_FADE_MS, easing = LinearEasing)
+            if (stepped) tween(MESH_LIVE_FADE_MS, easing = LinearEasing)
             else tween(MESH_FADE_MS, easing = FastOutSlowInEasing),
         )
         shown = next
@@ -533,9 +542,9 @@ internal fun ArtworkMeshBackdrop(
             drawn.wasDrawn = true
             // Paint the selected mesh (or the regular fallback) even before the effect settles.
             drawn.base = if (immediate) mesh else shown
-            drawn.baseAlpha = if (!immediate && fadingToFallback) 1f - fade.value else 1f
+            drawn.baseAlpha = if (!immediate && fadingToFallback) 1f - fadeDrawn else 1f
             drawn.overlay = incoming.takeUnless { immediate }
-            drawn.alpha = fade.value
+            drawn.alpha = fadeDrawn
             drawn.base?.let { drawMesh(it, seamY, alpha = drawn.baseAlpha) }
             drawn.overlay?.let { drawMesh(it, seamY, alpha = drawn.alpha) }
         }
@@ -554,6 +563,13 @@ internal fun ArtworkMeshBackdrop(
         )
     }
 }
+
+/** [value] held to one of [steps] even levels; both ends are always reached. */
+internal fun steppedFade(value: Float, steps: Int): Float =
+    floor(value.coerceIn(0f, 1f) * steps + 1e-4f) / steps
+
+/** Levels in one fade between two frames of a clip: about 30 a second. */
+private const val MESH_LIVE_FADE_STEPS = 3
 
 /** [from] with [to] laid over it at [amount], as the backdrop draws the two: one mesh of what is on screen. */
 private fun blendedMesh(from: ArtworkMesh, to: ArtworkMesh, amount: Float): ArtworkMesh {

@@ -1818,4 +1818,14 @@
     <string name="connect_footer">Работает в одной сети Wi-Fi или Ethernet, через точку доступа этого телефона и через USB-модем. Сопряжённый ПК переподключается сам, даже после перезагрузки или смены IP-адреса.</string>
     <string name="connect_download_pc">Скачать BitChord для ПК</string>
     <string name="connect_download_pc_subtitle">Приложение для компьютера, бесплатно на GitHub</string>
+    <string name="app_updates">Обновления приложения</string>
+    <string name="update_installed">Новые версии также проверяются при каждом открытии приложения.</string>
+    <string name="update_check_now">Проверить сейчас</string>
+    <string name="update_checking">Проверка…</string>
+    <string name="update_current">У вас последняя версия</string>
+    <string name="update_check_offline">Не удалось связаться с GitHub. Проверьте подключение и повторите попытку</string>
+    <string name="update_check_error">Проверка не удалась (ошибка %1$d). Повторите позже</string>
+    <string name="update_now">Обновить</string>
+    <string name="bitchord_log">Журнал BitChord</string>
+    <string name="bitchord_log_subtitle">Время работы Automix, расход памяти и причина последней остановки приложения</string>
 </resources>

@@ -15,10 +15,10 @@ import com.music.bitchord.data.settings.AppSettings
  * lock screen is still there underneath, still holding the PIN, the pattern and
  * the fingerprint, and swiping the player away hands over to it.
  *
- * Started on screen-off rather than screen-on so the player is already drawn
- * by the time the screen lights up, with no frame of the system lock screen
- * first. Screen-on covers the cases screen-off missed: a keyguard that locks a
- * few seconds after the screen goes dark, or a start the system deferred.
+ * Started on screen-on, and closed on screen-off, never kept up over a dark
+ * screen: the always-on display belongs to the system lock screen, and an
+ * activity standing over that keeps it from showing. The price is that the
+ * system lock screen may be glimpsed for a moment as the screen lights up.
  */
 internal object LockScreenController {
 
@@ -41,10 +41,10 @@ internal object LockScreenController {
     private fun wanted(context: Context): Boolean =
         AppSettings.lockScreenPlayer.value && LockScreenAccess.granted(context)
 
-    fun onScreenOff(context: Context, playing: Boolean) {
+    /** The player closes itself on the same broadcast; see [LockScreenActivity]. */
+    fun onScreenOff() {
         dismissedWhileLocked = false
-        if (!playing || !wanted(context)) return
-        launch(context)
+        isVisible = false
     }
 
     fun onScreenOn(context: Context, playing: Boolean) {

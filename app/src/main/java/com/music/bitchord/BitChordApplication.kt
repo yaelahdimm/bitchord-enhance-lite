@@ -64,10 +64,24 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level < TRIM_MEMORY_UI_HIDDEN) return
+        CoroutineScope(Dispatchers.IO).launch {
+            // Only told this once nothing plays either, when the processes holding most are the first to go.
+            val idle = level >= TRIM_MEMORY_BACKGROUND
+            if (idle) runCatching { AndroidStreamHooks.closeTokenWebView() }
+            com.music.bitchord.data.NativeMemory.release(if (idle) "idling in the background" else "leaving the screen")
+        }
+    }
+
     @OptIn(UnstableApi::class)
     @kotlin.OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate() {
         super.onCreate()
+        // The log screen has a process of its own, which must open whatever is wrong below.
+        if (android.os.Build.VERSION.SDK_INT >= 28 && getProcessName().endsWith(":crash")) return
+        com.music.bitchord.data.FieldLog.install(this)
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs, the party.
         AndroidStreamHooks.installEarly()
@@ -163,7 +177,6 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         ScrobbleRetry.install(this)
         // After AppSettings: fetches Automix's models as soon as Automix is on,
         // rather than waiting for the first song it would mix.
-        com.music.bitchord.playback.karaoke.KaraokeDevice.install(this)
         com.music.bitchord.playback.smart.AutomixModels.install(this)
         // Restores the addon token, so the first search after a process restart
         // doesn't have to attest the device again.
@@ -320,6 +333,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                 MemoryCache.Builder()
                     .maxSizePercent(context, 0.20)
                     .build()
+                    .also { com.music.bitchord.data.NativeMemory.imageCacheBytes = { it.size } }
             }
             .diskCache {
                 DiskCache.Builder()

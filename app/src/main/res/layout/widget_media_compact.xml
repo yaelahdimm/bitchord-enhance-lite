@@ -21,6 +21,7 @@
   the cover.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -39,6 +40,15 @@
         android:layout_height="match_parent"
         android:contentDescription="@string/widget_artwork"
         android:scaleType="fitXY" />
+
+    <!-- Empty until the cover moves: see widget_motion. -->
+    <FrameLayout
+        android:id="@+id/widget_motion"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_motion_clip"
+        android:clipToOutline="true"
+        tools:targetApi="31" />
 
     <LinearLayout
         android:id="@+id/widget_band"

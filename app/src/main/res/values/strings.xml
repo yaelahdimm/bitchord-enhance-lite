@@ -1655,4 +1655,15 @@
     <string name="connect_footer">Works on the same Wi-Fi or Ethernet network, on this phone\'s hotspot, and over USB tethering. A paired PC reconnects by itself, even after a restart or an IP address change.</string>
     <string name="connect_download_pc">Download BitChord for PC</string>
     <string name="connect_download_pc_subtitle">The desktop app, free on GitHub</string>
+    <!-- The lite build's own updates and log -->
+    <string name="app_updates">App updates</string>
+    <string name="update_installed">New versions are also looked for each time the app opens.</string>
+    <string name="update_check_now">Check now</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_current">You have the newest version</string>
+    <string name="update_check_offline">Couldn’t reach GitHub. Check your connection and try again</string>
+    <string name="update_check_error">The check failed (error %1$d). Try again later</string>
+    <string name="update_now">Update</string>
+    <string name="bitchord_log">BitChord Log</string>
+    <string name="bitchord_log_subtitle">How long Automix takes, memory use, and why the app last stopped</string>
 </resources>
